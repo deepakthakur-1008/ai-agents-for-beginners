@@ -197,7 +197,7 @@ export function callService({ db, now, emit, api, settings, alerts, contacts, co
       return;
     }
     const conversation = conversations.ensure(contact.id);
-    const at = Math.min(event.at, now());
+    const { at } = event;
     db.run('UPDATE conversations SET last_inbound_at = max(coalesce(last_inbound_at, 0), ?), archived = 0 WHERE id = ?', at, conversation.id);
     // Someone who calls again has hung up the first time, even if we have not heard about it yet.
     for (const old of db.all("SELECT * FROM calls WHERE conversation_id = ? AND direction = 'in' AND status = 'ringing'", conversation.id)) finish(old, 'missed');

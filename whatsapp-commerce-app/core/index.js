@@ -197,6 +197,8 @@ export function createCore({
     for (const event of readWebhook(payload)) {
       // One Meta app can serve several numbers. Only listen to ours.
       if (event.phoneNumberId && event.phoneNumberId !== own) continue;
+      // Clocks differ, so never let something from the past appear to come from the future.
+      if (event.at > now()) event.at = now();
       try {
         HANDLERS[event.kind]?.(event);
       } catch (error) {

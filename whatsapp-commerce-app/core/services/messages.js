@@ -1,4 +1,4 @@
-import { HOUR } from '../lib/time.js';
+import { HOUR, MINUTE } from '../lib/time.js';
 import { clean, clip, fail, isHttpUrl, listOf, newId, notFound, pageOf, parseJson } from '../lib/util.js';
 import { buildPayload, checkMessage, filesToUpload, previewText } from '../whatsapp/message.js';
 import { explainError } from '../whatsapp/errors.js';
@@ -54,18 +54,30 @@ export function messageService({ db, now, emit, api, contacts, conversations, me
 
   const changed = (id) => emit('message.changed', { message: view(row(id)) });
 
+  /**
+   * Where something from the customer goes in the chat. WhatsApp only tells the second, its clock may differ from ours,
+   * and the news takes a moment to get here. So it could land above what we had sent before it came in, as if that were
+   * the answer. Only what was held up for longer, such as while the app was off, goes where it belongs in time.
+   */
+  function placeOf(conversationId, at) {
+    if (at < now() - MINUTE) return at;
+    const ours = db.get("SELECT created_at AS at FROM messages WHERE conversation_id = ? AND direction != 'in' ORDER BY created_at DESC LIMIT 1", conversationId);
+    return Math.max(at, ours?.at ?? 0);
+  }
+
   function insert({ conversation, direction, message, wamid = null, replyTo = null, status = null, by = null, campaignId = null, at = now() }) {
     const { type, ...content } = message;
     const id = newId('msg');
+    const time = direction === 'in' ? placeOf(conversation.id, at) : at;
     db.run(
       `INSERT INTO messages (id, conversation_id, wamid, direction, type, content, text, reply_to, status, sent_by, campaign_id, created_at)
        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-      id, conversation.id, wamid, direction, type, JSON.stringify(content), clean(previewText(message), 5000), replyTo, status, by, campaignId, at,
+      id, conversation.id, wamid, direction, type, JSON.stringify(content), clean(previewText(message), 5000), replyTo, status, by, campaignId, time,
     );
     if (type !== 'system') {
       db.run(
         'UPDATE conversations SET last_message_id = ?, last_message_at = ? WHERE id = ? AND coalesce(last_message_at, 0) <= ?',
-        id, at, conversation.id, at,
+        id, time, conversation.id, time,
       );
     }
     return id;
@@ -226,8 +238,7 @@ export function messageService({ db, now, emit, api, contacts, conversations, me
         const conversation = conversations.ensure(contact.id);
         const first = !conversation.last_inbound_at;
         const content = { ...event.content, ...(event.forwarded && { forwarded: true }), ...(event.product && { about: event.product }) };
-        // Clocks differ, so never let a message from the past appear to come from the future.
-        const at = Math.min(event.at, now());
+        const { at } = event;
         const id = insert({ conversation, direction: 'in', message: content, wamid: event.wamid, replyTo: event.replyTo, at });
         db.run(
           `UPDATE conversations SET last_inbound_at = max(coalesce(last_inbound_at, 0), ?), unread = unread + 1, archived = 0,

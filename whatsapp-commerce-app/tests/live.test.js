@@ -186,6 +186,35 @@ test('what a customer deletes is really gone', async () => {
   assert.deepEqual(world.problems, []);
 });
 
+test('what a customer writes right after our answer comes below it', async () => {
+  const { meta, world } = await liveWorld();
+  const says = (body, at) => world.core.webhook(meta.incoming({ type: 'text', text: { body }, timestamp: String(Math.floor(at / 1000)) }));
+  const thread = () => world.thread(from(world)).filter((m) => m.type === 'text').map((m) => m.content.text);
+  says('Hello', world.now());
+  await world.pass(10_400);
+  const { conversationId } = world.last(from(world));
+  const answer = (text) => world.api('POST', `/conversations/${conversationId}/messages`, { message: { type: 'text', text } });
+  await answer('Hi, how can I help?');
+  says('Do you have mugs?', world.now());
+  assert.deepEqual(thread().slice(-2), ['Hi, how can I help?', 'Do you have mugs?'], 'WhatsApp only tells the second');
+  assert.equal((await world.api('GET', '/conversations')).conversations[0].last.text, 'Do you have mugs?');
+  await answer('We do, in blue and white.');
+  says('Blue please', world.now() - 4000);
+  assert.deepEqual(thread().slice(-2), ['We do, in blue and white.', 'Blue please'], 'it takes a moment to get here');
+  says('Two of them', world.now() - 5000);
+  assert.equal(thread().at(-1), 'Two of them');
+  world.core.webhook(meta.aboutCall({ calls: [{ id: 'wacid.X', from: '919811122233', to: '919876543210', event: 'connect', timestamp: String(Math.floor(world.now() / 1000) - 1), direction: 'USER_INITIATED', session: { sdp_type: 'offer', sdp: 'v=0' } }] }));
+  assert.equal(world.last(from(world)).type, 'call');
+  await world.pass(HOUR);
+  await answer('Shall I put them aside?');
+  says('How much are they?', world.now() - 40 * 60_000);
+  assert.equal(thread().at(-1), 'Shall I put them aside?', 'what was held up for long goes where it belongs in time');
+  assert.ok(thread().includes('How much are they?'));
+  says('Yes please', world.now() + 90_000);
+  assert.equal(world.last(from(world)).at, world.now(), 'nothing comes from the future');
+  assert.deepEqual(world.problems, []);
+});
+
 test('one odd event does not hold up the others', async () => {
   const { meta, world } = await liveWorld();
   const payload = meta.incoming({ type: 'text', text: { body: 'Hello' }, timestamp: 'soon' });
