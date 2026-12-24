@@ -201,6 +201,53 @@ test('data that was put back without its key still opens, and says which keys to
   }
 });
 
+test('stopping the app finishes what is being sent, and the rest goes out after the next start', async () => {
+  const dir = mkdtempSync(join(tmpdir(), 'chatshop-'));
+  let begun;
+  const slow = async (url, options) => {
+    const response = await meta.fetch(url, options);
+    if (begun && String(url).endsWith('/messages')) {
+      begun();
+      await new Promise((done) => setTimeout(done, 200));
+    }
+    return response;
+  };
+  const started = [];
+  const run = async () => (started.push(await start({ env: { PUBLIC_URL: 'https://shop.example' }, port: 0, dataDir: dir, log: quiet, fetch: slow })), started.at(-1));
+  const states = ({ core }) => Object.fromEntries(core.db.all('SELECT status, count(*) AS n FROM campaign_recipients GROUP BY status').map((r) => [r.status, r.n]));
+  try {
+    const first = await run();
+    let user;
+    const as = async (method, path, body) => {
+      const { status, data } = await first.core.handle({ method, path, body, user, local: true });
+      assert.equal(status, 200, JSON.stringify(data));
+      return data;
+    };
+    ({ user } = await as('POST', '/owner', { name: 'Olive', email: 'olive@shop.example', password: 'correct horse' }));
+    await as('POST', '/setup', { name: 'Marigold Home', country: 'IN', sample: false });
+    await as('POST', '/connection', { phoneNumberId: '111', wabaId: '222', appId: '333', accessToken: 'EAAtoken', appSecret: 'shhh' });
+    assert.equal((await as('POST', '/connection/live')).live, true);
+    await as('POST', '/contacts/import', { rows: Array.from({ length: 25 }, (_, i) => ({ name: `Person ${i}`, phone: `+91981000${1000 + i}` })), agreed: true });
+    first.core.db.run("UPDATE templates SET status = 'APPROVED'");
+    const template = (await as('GET', '/templates')).find((t) => t.category === 'MARKETING' && !t.header);
+    const going = new Promise((done) => (begun = done));
+    await as('POST', '/campaigns', { templateId: template.id, variables: Object.fromEntries(template.variables.map((v) => [v.key, 'x'])), audience: { kind: 'all' } });
+    await going;
+    await first.stop();
+
+    const second = await run();
+    assert.deepEqual(states(second), { sent: 20, waiting: 5 });
+    await second.core.tick();
+    assert.deepEqual(states(second), { sent: 25 });
+    await second.stop();
+    started.length = 0;
+  } finally {
+    // Something went wrong above, and an app that is still running would keep the tests from ending.
+    for (const other of started) await other.stop().catch(() => {});
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
 test('behind a hosting service, visitors are told apart by their own address', () => {
   assert.deepEqual(proxies({}), { count: 0, header: null });
   assert.deepEqual(proxies({ RENDER: 'true' }), { count: 1, header: 'cf-connecting-ip' });

@@ -1,6 +1,7 @@
 import { mkdirSync, readdirSync, rmSync } from 'node:fs';
 import { readFile, rm, writeFile } from 'node:fs/promises';
 import { dirname, join, resolve } from 'node:path';
+import { setTimeout as sleep } from 'node:timers/promises';
 import { fileURLToPath } from 'node:url';
 import { createCore } from '../core/index.js';
 import { newCode, newToken } from '../core/lib/util.js';
@@ -54,11 +55,13 @@ export async function start({ env = process.env, port = Number(env.PORT) || 3000
   });
   const timer = setInterval(() => core.tick().catch((error) => log.error(error)), 1000);
 
+  /** Takes nothing new, but finishes what is being sent. Hosting services usually wait 10 seconds before they pull the plug. */
   async function stop() {
     clearInterval(timer);
+    const closed = new Promise((done) => server.close(done));
+    await Promise.race([core.idle(), sleep(8000, null, { ref: false })]);
     server.closeAllConnections();
-    await new Promise((done) => server.close(done));
-    await core.idle();
+    await closed;
     db.close();
   }
   return { core, server, port: server.address().port, address, stop };

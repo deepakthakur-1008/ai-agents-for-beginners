@@ -207,14 +207,44 @@ export function createCore({
     if (mode === 'live' && now() - (webhookAt ?? 0) > HOUR / 6) core.settings.save('whatsapp', { webhookAt: now() });
   }
 
-  const handle = createRoutes(core);
+  const answer = createRoutes(core);
+  /** Work that must be finished before the app stops. */
+  const working = (task) => lanes.add(Symbol('work'), task);
   let lastCleanup = 0;
   let lastSweep = 0;
   let lastSync = now();
 
+  /** Runs whatever is due. */
+  async function tick() {
+    await Promise.all([core.jobs.runDue(), core.campaigns.work()]).catch((error) => log.error(error));
+    core.calls.sweep();
+    if (now() - lastCleanup > HOUR) {
+      lastCleanup = now();
+      await core.calls.forgetOld().catch((error) => log.error(error));
+      db.run('DELETE FROM early_statuses WHERE received_at < ?', now() - HOUR);
+      db.run('DELETE FROM sessions WHERE expires_at < ?', now());
+      db.run('DELETE FROM otps WHERE expires_at < ?', now() - HOUR);
+      // Carts of people who never wrote to the shop.
+      db.run("DELETE FROM carts WHERE contact_id IS NULL AND status = 'open' AND updated_at < ?", now() - 30 * DAY);
+    }
+    if (now() - lastSweep > DAY) {
+      lastSweep = now();
+      await core.media.sweep().catch((error) => log.error(error));
+    }
+    if (core.api().mode === 'live' && now() - lastSync > 6 * HOUR) {
+      lastSync = now();
+      await core.templates.sync().catch((error) => {
+        if (error.detail?.code === 190) core.alerts.raise('token', 'error', error.message);
+        else if (!(error instanceof AppError)) log.error(error);
+      });
+    }
+  }
+
   return Object.assign(core, {
     webhook,
-    handle,
+    handle: (request) => working(() => answer(request)),
+    /** Call it about once a second. */
+    tick: () => working(tick),
     subscribe: bus.subscribe,
 
     /** Finishes anything that was interrupted. Run once at start. */
@@ -226,33 +256,7 @@ export function createCore({
       core.ai.recover();
     },
 
-    /** Runs whatever is due. Call it about once a second. */
-    async tick() {
-      await Promise.all([core.jobs.runDue(), core.campaigns.work()]).catch((error) => log.error(error));
-      core.calls.sweep();
-      if (now() - lastCleanup > HOUR) {
-        lastCleanup = now();
-        await core.calls.forgetOld().catch((error) => log.error(error));
-        db.run('DELETE FROM early_statuses WHERE received_at < ?', now() - HOUR);
-        db.run('DELETE FROM sessions WHERE expires_at < ?', now());
-        db.run('DELETE FROM otps WHERE expires_at < ?', now() - HOUR);
-        // Carts of people who never wrote to the shop.
-        db.run("DELETE FROM carts WHERE contact_id IS NULL AND status = 'open' AND updated_at < ?", now() - 30 * DAY);
-      }
-      if (now() - lastSweep > DAY) {
-        lastSweep = now();
-        await core.media.sweep().catch((error) => log.error(error));
-      }
-      if (core.api().mode === 'live' && now() - lastSync > 6 * HOUR) {
-        lastSync = now();
-        await core.templates.sync().catch((error) => {
-          if (error.detail?.code === 190) core.alerts.raise('token', 'error', error.message);
-          else if (!(error instanceof AppError)) log.error(error);
-        });
-      }
-    },
-
-    /** Waits until replies in progress are finished. Used by tests and at shutdown. */
+    /** Waits until everything that has begun is finished. Used by tests and at shutdown. */
     idle: () => lanes.idle(),
   });
 }
