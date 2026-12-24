@@ -7,8 +7,9 @@ import { request } from 'node:http';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { after, before, test } from 'node:test';
-import { proxies } from '../server/address.js';
+import { createAddress, proxies } from '../server/address.js';
 import { openDatabase } from '../server/db.js';
+import { freePort } from '../server/launch.js';
 import { start } from '../server/start.js';
 import { fakeMeta } from './helpers/meta.js';
 
@@ -199,6 +200,29 @@ test('data that was put back without its key still opens, and says which keys to
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }
+});
+
+test('only one app at a time works with the same data', async () => {
+  await assert.rejects(start({ env: {}, port: 0, dataDir, log: quiet, patience: 0 }), { code: 'RUNNING', port: app.port });
+  assert.equal((await call('/healthz')).status, 200, 'the first one goes on');
+  const dir = mkdtempSync(join(tmpdir(), 'chatshop-'));
+  try {
+    const first = await start({ env: {}, port: 0, dataDir: dir, log: quiet });
+    await first.stop();
+    await (await start({ env: {}, port: 0, dataDir: dir, log: quiet, patience: 0 })).stop();
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test('the app finds a free port, and says the right address', async () => {
+  const other = await freePort(app.port);
+  assert.ok(other > app.port && other < app.port + 10, 'the port of the app is taken');
+  assert.equal(await freePort(other), other);
+  const at = (saved, port) => createAddress({ env: {}, port, load: () => saved, save: () => {} }).get();
+  assert.equal(at('http://localhost:3000', 3001), 'http://localhost:3001', 'the port of today');
+  assert.equal(at('https://shop.example', 3001), 'https://shop.example');
+  assert.equal(at(null, 3000), 'http://localhost:3000');
 });
 
 test('stopping the app finishes what is being sent, and the rest goes out after the next start', async () => {

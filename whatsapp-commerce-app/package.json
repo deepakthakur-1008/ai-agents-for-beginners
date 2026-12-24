@@ -9,7 +9,7 @@
   },
   "scripts": {
     "prestart": "node scripts/ensure-build.js",
-    "start": "node --disable-warning=ExperimentalWarning --env-file-if-exists=.env server/index.js",
+    "start": "node --disable-warning=ExperimentalWarning server/index.js",
     "dev": "node scripts/dev.js",
     "build": "vite build",
     "typecheck": "tsc --noEmit",

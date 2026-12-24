@@ -157,7 +157,8 @@ shows a new code in its log each time it starts. For everyone else, the owner se
 | Replies stop in the middle of the month | The 1,000 free replies are used up. Add a card at Meta |
 | An offer did not reach someone in the US | WhatsApp does not deliver marketing messages to US numbers |
 | Everything is gone after a restart | The host has no disk at `/data`. See step 1 |
-| "Another program is already using this port" | Start with another one: `PORT=3001 npm start` |
+| "ChatShop is already running" | It runs in another window. Open the address that is shown, or close that window first |
+| "Another program is already using port …" | Take `PORT` out of your settings. The app then finds a free port by itself |
 | Notifications do not come | They need https. On an iPhone, open the app from the Home Screen |
 
 If a message fails, the reason stands below it in the chat, with what you can do about it.

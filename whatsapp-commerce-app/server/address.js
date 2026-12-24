@@ -1,3 +1,5 @@
+const ON_THIS_COMPUTER = /^http:\/\/(localhost|127\.)/;
+
 /**
  * Works out the web address customers use, for links in messages. A hosting service usually says so in an
  * environment variable. Otherwise the address the owner is using is remembered. It is never taken from a
@@ -12,7 +14,9 @@ export function createAddress({ env, port, load, save }) {
     (env.FLY_APP_NAME && `https://${env.FLY_APP_NAME}.fly.dev`) ||
     (env.CODESPACE_NAME && `https://${env.CODESPACE_NAME}-${port}.${env.GITHUB_CODESPACES_PORT_FORWARDING_DOMAIN ?? 'app.github.dev'}`) ||
     null;
-  let learned = fixed ?? load() ?? `http://localhost:${port}`;
+  const saved = load();
+  // On the computer itself the port can be another one after each start.
+  let learned = fixed ?? (saved && !ON_THIS_COMPUTER.test(saved) ? saved : `http://localhost:${port}`);
   return {
     get: () => learned,
     learnFromOwner(request) {
@@ -23,7 +27,7 @@ export function createAddress({ env, port, load, save }) {
       const address = `${secure ? 'https' : 'http'}://${host}`;
       if (address === learned) return;
       // Opening the app on the computer itself does not change the address customers use.
-      if (/^http:\/\/(localhost|127\.)/.test(address) && learned.startsWith('https://')) return;
+      if (ON_THIS_COMPUTER.test(address) && learned.startsWith('https://')) return;
       learned = address;
       save(address);
     },

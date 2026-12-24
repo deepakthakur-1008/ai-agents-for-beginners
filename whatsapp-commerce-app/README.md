@@ -10,14 +10,17 @@ Your website, orders and payments can open for real customers right away, and yo
 ## Try it
 
 1. Install [Node.js](https://nodejs.org), version 22.13 or newer.
-2. In this folder, run:
+2. On Windows, double-click **start-windows.bat** in this folder. It downloads what is missing, starts the app and opens
+   it in your browser. If Windows asks about the network, the app works on this computer with either answer.
+
+   On other computers, run this in the folder, then open <http://localhost:3000/admin>:
 
    ```bash
    npm install
    npm start
    ```
 
-3. Open <http://localhost:3000/admin>, make your account, and start with the sample shop.
+3. Make your account, and start with the sample shop.
 4. Press **Open the practice phone**, write something as a customer, and answer it.
 
 ![The practice phone on the right plays the customer](docs/images/practice.webp)

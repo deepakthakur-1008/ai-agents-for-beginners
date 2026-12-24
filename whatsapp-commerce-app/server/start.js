@@ -10,13 +10,15 @@ import { createAddress, proxies } from './address.js';
 import { createApp } from './app.js';
 import { backup } from './backup.js';
 import { openDatabase } from './db.js';
+import { lock } from './lock.js';
 import { createSecrets, passwords } from './secrets.js';
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 
 /** Puts everything together and starts listening. */
-export async function start({ env = process.env, port = Number(env.PORT) || 3000, dataDir = resolve(root, env.DATA_DIR ?? 'data'), log = console, ...extra } = {}) {
+export async function start({ env = process.env, port = Number(env.PORT) || 3000, dataDir = resolve(root, env.DATA_DIR ?? 'data'), log = console, patience = 10_000, ...extra } = {}) {
   mkdirSync(join(dataDir, 'files'), { recursive: true });
+  const mine = lock(dataDir, patience);
   // Left behind when the app stopped in the middle of a backup.
   for (const name of readdirSync(dataDir)) if (/^backup(-\w+)?\.db$/.test(name)) rmSync(join(dataDir, name));
   const db = openDatabase(join(dataDir, 'chatshop.db'));
@@ -53,6 +55,7 @@ export async function start({ env = process.env, port = Number(env.PORT) || 3000
   const server = await new Promise((done, failed) => {
     const listening = app.listen(port, env.HOST ?? '0.0.0.0', (error) => (error ? failed(error) : done(listening)));
   });
+  mine.tell(server.address().port);
   const timer = setInterval(() => core.tick().catch((error) => log.error(error)), 1000);
 
   /** Takes nothing new, but finishes what is being sent. Hosting services usually wait 10 seconds before they pull the plug. */
@@ -63,6 +66,7 @@ export async function start({ env = process.env, port = Number(env.PORT) || 3000
     server.closeAllConnections();
     await closed;
     db.close();
+    mine.release();
   }
   return { core, server, port: server.address().port, address, stop };
 }
