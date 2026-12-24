@@ -38,6 +38,12 @@ Your website, orders and payments can open for real customers right away, and yo
 
 ![The app and the shop on a phone](docs/images/phone.webp)
 
+| Your shop on the web | A call that is being recorded | A reply suggested by the AI |
+|---|---|---|
+| ![The first page of the sample shop](docs/images/shop.webp) | ![The call at the top of the page, with the sign that it is recorded](docs/images/call.webp) | ![The suggestion above the text field, with the buttons Send, Edit and Another](docs/images/ai.webp) |
+
+All names and orders are made up. The suggestion comes from the stand-in that the tests use, not from Claude.
+
 ## Read more
 
 - [GO-LIVE.md](docs/GO-LIVE.md): put it online, connect WhatsApp later, backups, and what to do when something fails
