@@ -63,6 +63,9 @@ export const useOrders = (query: Record<string, string | number>) =>
 export const useOrder = (id: string) => useQuery({ queryKey: ['order', id], queryFn: fetcher<Order>(`/orders/${id}`) });
 export const useLeftCarts = () => useQuery({ queryKey: ['carts'], queryFn: fetcher<LeftCart[]>('/carts') });
 export const useCoupons = () => useQuery({ queryKey: ['coupons'], queryFn: fetcher<Coupon[]>('/coupons') });
+/** The codes that can still be used. Those of the sample shop are only good for practising. */
+export const useWorkingCoupons = (practice: boolean) =>
+  (useCoupons().data ?? []).filter((c) => c.active && (practice || !c.practice) && (c.expiresAt ?? Infinity) > Date.now() && c.used < (c.maxUses ?? Infinity));
 export const useCampaigns = () => useQuery({ queryKey: ['campaigns'], queryFn: fetcher<Campaign[]>('/campaigns') });
 export const useRules = () => useQuery({ queryKey: ['rules'], queryFn: fetcher<Rule[]>('/rules') });
 export const useTeam = () => useQuery({ queryKey: ['team'], queryFn: fetcher<Person[]>('/team') });

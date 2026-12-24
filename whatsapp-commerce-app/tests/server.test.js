@@ -246,6 +246,24 @@ test('products feed, sitemap and chat button', async () => {
   assert.match((await call('/shop/returns', { as: '' })).data, /<title>Returns \| Marigold Home<\/title>/);
 });
 
+test('an owner who forgot the password gets back in with the setup code', async () => {
+  await call('/api/team', { method: 'POST', body: { name: 'Tara', email: 'tara@shop.example', password: 'correct horse' } });
+  const reset = (values) => call('/api/owner/password', { method: 'POST', body: { email: 'olive@shop.example', password: 'battery staple', setupCode: app.core.setupCode, ...values }, as: '' });
+  assert.equal((await reset({ setupCode: 'WRONG234' })).status, 403, 'also on the computer the app runs on');
+  assert.equal((await reset({ setupCode: undefined })).status, 403);
+  assert.equal((await reset({ email: 'tara@shop.example' })).status, 400, 'only for an owner');
+  assert.equal((await reset({ password: 'short' })).status, 400);
+  assert.equal((await call('/api/home')).status, 200, 'nothing has changed so far');
+  const { status, headers } = await reset({ setupCode: ` ${app.core.setupCode.toLowerCase()}` });
+  assert.equal(status, 200);
+  assert.equal((await call('/api/home')).status, 401, 'whoever was signed in has to sign in again');
+  cookie = headers.get('set-cookie').split(';')[0];
+  assert.equal((await call('/api/home')).status, 200);
+  const signIn = async (password) => (await call('/api/login', { method: 'POST', body: { email: 'olive@shop.example', password }, as: '' })).status;
+  assert.deepEqual([await signIn('correct horse'), await signIn('battery staple')], [401, 200]);
+  assert.equal((await call('/api/me/password', { method: 'POST', body: { current: 'battery staple', next: 'correct horse' } })).status, 200);
+});
+
 test('signing out ends the session, and wrong passwords are slowed down', async () => {
   const { headers } = await call('/api/login', { method: 'POST', body: { email: 'olive@shop.example', password: 'correct horse' }, as: '' });
   const other = headers.get('set-cookie').split(';')[0];

@@ -3,7 +3,7 @@ import { useState } from 'react';
 import { post, remove } from '../../lib/api';
 import { plural } from '../../lib/format';
 import type { Template } from '../../lib/types';
-import { Button, Empty, IconButton, Loading, Pill, Problem, ask, toast, toastError, useAction } from '../../ui/kit';
+import { Button, Empty, IconButton, Pending, Pill, ask, toast, toastError, useAction } from '../../ui/kit';
 import { templateTitle } from '../chats/SendTemplate';
 import { useMe, useTemplates } from '../data';
 import { NewTemplate } from './NewTemplate';
@@ -22,7 +22,8 @@ const KIND: Record<Template['category'], string> = { UTILITY: 'Updates', MARKETI
 
 export function Templates() {
   const { connected, owner } = useMe();
-  const { data, error, refetch } = useTemplates();
+  const templates = useTemplates();
+  const { data } = templates;
   const [adding, setAdding] = useState(false);
   const [sync, syncing] = useAction(() => post('/templates/sync'), 'Up to date');
   const [submitAll, submitting] = useAction(async () => {
@@ -46,7 +47,7 @@ export function Templates() {
       {connected && owner && drafts > 0 && (
         <div className="strip info rounded"><Send aria-hidden /><span>{plural(drafts, 'template is', 'templates are')} not approved yet. Send them to WhatsApp once, and order updates and broadcasts will work at any time.</span><Button small busy={submitting} onClick={submitAll}>Send for approval</Button></div>
       )}
-      {error && !data ? <Problem error={error} retry={() => void refetch()} /> : !data ? <Loading /> : data.length ? (
+      {!data ? <Pending of={templates} /> : data.length ? (
         (['MARKETING', 'UTILITY', 'AUTHENTICATION'] as const).map((category) => {
           const list = data.filter((t) => t.category === category);
           if (!list.length) return null;

@@ -4,11 +4,11 @@ import { Link, useLocation } from 'wouter';
 import { api, patch, post, remove } from '../lib/api';
 import { plural } from '../lib/format';
 import type { Conversation, QuickReply, Rule, Settings } from '../lib/types';
-import { Button, Dialog, Field, IconButton, Input, Loading, Problem, Select, Switch, TextArea, ask, toastError, useAction } from '../ui/kit';
+import { Button, Dialog, Field, IconButton, Input, Pending, Select, Switch, TextArea, ask, toastError, useAction } from '../ui/kit';
 import { AiReplies } from './AiReplies';
 import { openPhone } from './App';
 import { SavedText, Section, useSaver } from './automation-parts';
-import { useAi, useCoupons, useMe, useQuickReplies, useRules, useSettings } from './data';
+import { useAi, useCoupons, useMe, useQuickReplies, useRules, useSettings, useWorkingCoupons } from './data';
 
 type Automations = Settings['automations'];
 
@@ -40,13 +40,16 @@ export default function AutomationsPage({ tab }: { tab: string | null }) {
 }
 
 function AutomaticMessages() {
-  const { data, error, refetch } = useSettings();
-  const { data: coupons = [] } = useCoupons();
+  const settings = useSettings();
+  const { data } = settings;
   const { owner, save } = useSaver('automations');
   const { connected, practising } = useMe();
-  if (error && !data) return <Problem error={error} retry={() => void refetch()} />;
-  if (!data) return <Loading />;
+  const working = useWorkingCoupons(practising);
+  const { data: coupons = [] } = useCoupons();
+  if (!data) return <Pending of={settings} />;
   const { menu, away, orders, cart, review } = data.automations;
+  // A chosen code that has run out stays in the list, so that nobody wonders where it went.
+  const spent = coupons.filter((c) => c.code === cart.coupon && !working.includes(c));
   const step = (key: keyof Automations['orders'], label: string) => <Switch label={label} checked={orders[key]} disabled={!owner} onChange={(on) => save({ orders: { [key]: on } })} />;
   return (
     <>
@@ -85,7 +88,8 @@ function AutomaticMessages() {
           <Field label="Add an offer code">
             <Select value={cart.coupon} disabled={!owner} onChange={(event) => save({ cart: { coupon: event.target.value } })}>
               <option value="">No offer</option>
-              {coupons.filter((c) => (c.active && (practising || !c.practice)) || c.code === cart.coupon).map((c) => <option key={c.code} value={c.code}>{c.code}, {c.label}</option>)}
+              {working.map((c) => <option key={c.code} value={c.code}>{c.code}, {c.label}</option>)}
+              {spent.map((c) => <option key={c.code} value={c.code}>{c.code}, no longer works</option>)}
             </Select>
           </Field>
         </div>
@@ -110,14 +114,15 @@ function AutomaticMessages() {
 // ---- Answers to common questions
 
 function Answers() {
-  const { data: rules = [] } = useRules();
+  const all = useRules();
+  const { data: rules } = all;
   const [open, setOpen] = useState<Rule | 'new' | null>(null);
   const drop = async (rule: Rule) => {
     if (await ask({ title: 'Delete this answer?', action: 'Delete', danger: true })) await remove(`/rules/${rule.id}`).catch(toastError);
   };
   return (
     <Section icon={Zap} title="Answers to common questions" text="When a message contains one of your words, the app sends the answer you wrote. Good first ones: how long delivery takes, how to pay, where your shop is.">
-      {rules.length > 0 && (
+      {!rules ? <Pending of={all} /> : rules.length > 0 && (
         <ul className="rules">
           {rules.map((rule) => (
             <li key={rule.id} className={rule.enabled ? undefined : 'off'}>
@@ -161,7 +166,8 @@ function EditRule({ rule, onClose }: { rule: Rule | null; onClose: () => void })
 // ---- Replies people send themselves with a few taps
 
 function SavedReplies() {
-  const { data: list = [] } = useQuickReplies();
+  const all = useQuickReplies();
+  const { data: list } = all;
   const [open, setOpen] = useState<QuickReply | 'new' | null>(null);
   const [, go] = useLocation();
   const drop = async (reply: QuickReply) => {
@@ -173,7 +179,7 @@ function SavedReplies() {
   };
   return (
     <Section icon={MessageSquareReply} title="Saved replies" text="For you and your team. Type / in a chat, pick one, change it if you like, and send.">
-      {list.length > 0 && (
+      {!list ? <Pending of={all} /> : list.length > 0 && (
         <ul className="rules">
           {list.map((reply) => (
             <li key={reply.id}>
@@ -186,7 +192,7 @@ function SavedReplies() {
       )}
       <div className="buttons">
         <Button small icon={Plus} onClick={() => setOpen('new')}>Add a saved reply</Button>
-        {list.length > 0 && <Button small kind="quiet" onClick={() => void firstChat().catch(toastError)}>Open a chat to use one</Button>}
+        {Boolean(list?.length) && <Button small kind="quiet" onClick={() => void firstChat().catch(toastError)}>Open a chat to use one</Button>}
       </div>
       {open && <EditReply reply={open === 'new' ? null : open} onClose={() => setOpen(null)} />}
     </Section>

@@ -4,7 +4,7 @@ import { useEffect, useLayoutEffect, useRef, type ReactNode } from 'react';
 import { Link, Route, Router, Switch, useLocation, useSearchParams } from 'wouter';
 import { get } from '../lib/api';
 import { plural } from '../lib/format';
-import { Empty, Loading, Problem, toast } from '../ui/kit';
+import { Empty, Pending, toast } from '../ui/kit';
 import { CartPage, SavedCart } from './CartPage';
 import { Checkout } from './Checkout';
 import { HomePage } from './HomePage';
@@ -16,10 +16,10 @@ import { ShopProvider, useCart, useShop, type ShopInfo } from './data';
 import { useCallLink } from './parts';
 
 export function App() {
-  const { data: shop, error, refetch } = useQuery({ queryKey: ['shop'], queryFn: () => get<ShopInfo>('/shop'), refetchInterval: 5 * 60_000 });
-  if (!shop) return error ? <Problem error={error} retry={() => void refetch()} /> : <Loading />;
+  const info = useQuery({ queryKey: ['shop'], queryFn: () => get<ShopInfo>('/shop'), refetchInterval: 5 * 60_000 });
+  if (!info.data) return <Pending of={info} />;
   return (
-    <ShopProvider value={shop}>
+    <ShopProvider value={info.data}>
       <Router base="/shop">
         <Frame>
           <Switch>

@@ -1,5 +1,5 @@
 /** Gets the text out of a file someone uploads as their policy. */
-import { fail } from '../lib/util.js';
+import { decodeText, fail } from '../lib/util.js';
 
 const NOT_READABLE = 'Use a PDF, a Word document (.docx), a text file or a photo. You can also copy the text and paste it.';
 
@@ -7,16 +7,6 @@ export function toBase64(bytes) {
   let text = '';
   for (let at = 0; at < bytes.length; at += 0x8000) text += String.fromCharCode(...bytes.subarray(at, at + 0x8000));
   return btoa(text);
-}
-
-function decode(bytes) {
-  if (bytes[0] === 0xff && bytes[1] === 0xfe) return new TextDecoder('utf-16le').decode(bytes);
-  if (bytes[0] === 0xfe && bytes[1] === 0xff) return new TextDecoder('utf-16be').decode(bytes);
-  try {
-    return new TextDecoder('utf-8', { fatal: true }).decode(bytes);
-  } catch {
-    return new TextDecoder('windows-1252').decode(bytes);
-  }
 }
 
 /** A Word document is a zip file. This finds one file in it. */
@@ -29,7 +19,7 @@ async function unzip(bytes, wanted) {
   for (let left = view.getUint16(end + 10, true); left > 0; left--) {
     if (view.getUint32(at, true) !== 0x02014b50) return null;
     const [nameSize, extraSize, noteSize] = [28, 30, 32].map((offset) => view.getUint16(at + offset, true));
-    if (decode(bytes.subarray(at + 46, at + 46 + nameSize)) === wanted) {
+    if (decodeText(bytes.subarray(at + 46, at + 46 + nameSize)) === wanted) {
       const start = view.getUint32(at + 42, true);
       const from = start + 30 + view.getUint16(start + 26, true) + view.getUint16(start + 28, true);
       const data = bytes.subarray(from, from + view.getUint32(at + 20, true));
@@ -60,8 +50,8 @@ export async function readText(bytes, { mime, filename = '' }) {
   if (mime === 'application/pdf' || /^image\/(jpeg|png|webp|gif)$/.test(mime)) return null;
   if (bytes[0] === 0x50 && bytes[1] === 0x4b) {
     const xml = await unzip(bytes, 'word/document.xml').catch(() => null);
-    return xml ? tidy(plainText(decode(xml))) : fail(NOT_READABLE);
+    return xml ? tidy(plainText(decodeText(xml))) : fail(NOT_READABLE);
   }
-  if (/^text\//.test(mime) || /\.(txt|md|csv)$/i.test(filename)) return tidy(decode(bytes));
+  if (/^text\//.test(mime) || /\.(txt|md|csv)$/i.test(filename)) return tidy(decodeText(bytes));
   return fail(NOT_READABLE);
 }

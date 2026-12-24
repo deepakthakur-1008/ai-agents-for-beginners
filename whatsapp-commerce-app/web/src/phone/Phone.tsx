@@ -1,7 +1,8 @@
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { ArrowUp, Camera, ChevronDown, MapPin, Mic, Phone as PhoneIcon, PhoneOff, Plus, ShoppingBag, Trash2, X } from 'lucide-react';
+import { ArrowUp, Camera, ChevronDown, MapPin, Mic, Phone as PhoneIcon, PhoneOff, Plus, ShoppingBag, X } from 'lucide-react';
 import { useEffect, useRef, useState, type FormEvent } from 'react';
 import type { PhoneActions } from '../chat/Bubble';
+import { Recording } from '../chat/Recording';
 import { Thread } from '../chat/Thread';
 import { get, mediaUrl, post, upload } from '../lib/api';
 import { BUSINESS_KINDS, type Profile } from '../lib/business';
@@ -12,7 +13,7 @@ import { recordVoice, uploadFile, type Recorder } from '../lib/media';
 import { ring } from '../lib/sound';
 import type { Message, Product, Session, Status } from '../lib/types';
 import { openVoice, type Voice } from '../lib/voice';
-import { Avatar, Button, Field, IconButton, Input, Loading, Menu, Problem, cx, toast, toastError } from '../ui/kit';
+import { Avatar, Button, Field, IconButton, Input, Menu, Pending, Problem, cx, toast, toastError } from '../ui/kit';
 import './phone.css';
 
 interface Customer { id: string; name: string; phone: string; you: boolean }
@@ -40,8 +41,8 @@ export function Phone({ text = '', dial = false, embedded = false, ringing, onCl
   const list = customers.data ?? [];
   const you = list.find((c) => c.id === (line.call?.contactId ?? chosen)) ?? list.find((c) => c.id === chosen) ?? list[0];
 
-  if (customers.isPending) return <div className="phone"><Loading /></div>;
-  if (!you) return <div className="phone"><Problem error={customers.error ?? new Error('The practice phone only works in practice mode.')} /></div>;
+  if (!customers.data) return <div className="phone"><Pending of={customers} /></div>;
+  if (!you) return <div className="phone"><Problem error={new Error('The practice phone only works in practice mode.')} /></div>;
   return (
     <div className={cx('phone', embedded && 'embedded')}>
       <div className="phone-top">
@@ -65,7 +66,8 @@ type SheetKind = 'about' | 'list' | 'location' | 'address' | 'permission' | 'cat
 function Chat({ id, start, line }: { id: string; start: Start; line: Line }) {
   const client = useQueryClient();
   const key = ['practice-thread', id];
-  const { data, error, refetch } = useQuery({ queryKey: key, queryFn: () => get<ThreadData>(`/practice/thread/${id}`), staleTime: Infinity });
+  const thread = useQuery({ queryKey: key, queryFn: () => get<ThreadData>(`/practice/thread/${id}`), staleTime: Infinity });
+  const { data, refetch } = thread;
   const [sheet, setSheet] = useState<{ kind: SheetKind; message?: Message } | null>(start.dial ? { kind: 'dial' } : null);
   const [draft, setDraft] = useState(start.text);
   const [seen, setSeen] = useState(0);
@@ -129,8 +131,7 @@ function Chat({ id, start, line }: { id: string; start: Start; line: Line }) {
     if (action) void act(action);
   };
 
-  if (error) return <Problem error={error} retry={() => void refetch()} />;
-  if (!data) return <Loading />;
+  if (!data) return <Pending of={thread} />;
   const { shop } = data;
   const permit = (allowed: boolean, permanent = false) => done({ type: 'call_permission', allowed, permanent, replyTo: sheet!.message!.id });
   const titles: Record<SheetKind, string> = {
@@ -235,19 +236,11 @@ function PhoneComposer({ draft, setDraft, act, openLocation }: { draft: string; 
       setBusy(false);
     }
   };
-  if (recorder) {
-    return (
-      <div className="phone-write">
-        <IconButton label="Throw away" icon={Trash2} onClick={() => { recorder.cancel(); setRecorder(null); }} />
-        <span className="recording"><i />Recording</span>
-        <IconButton label="Send voice message" icon={ArrowUp} className="send" onClick={async () => {
-          const sound = await recorder.stop();
-          setRecorder(null);
-          await sendFile(() => upload(sound, { purpose: 'voice', filename: 'voice.ogg' }), { voice: true });
-        }} />
-      </div>
-    );
-  }
+  const recorded = (sound: Blob | null) => {
+    setRecorder(null);
+    if (sound) void sendFile(() => upload(sound, { purpose: 'voice', filename: 'voice.ogg' }), { voice: true });
+  };
+  if (recorder) return <div className="phone-write"><Recording recorder={recorder} onDone={recorded} /></div>;
   return (
     <form className="phone-write" onSubmit={submit}>
       <Menu
@@ -339,10 +332,11 @@ function AddressSheet({ initial, done }: { initial: Record<string, string>; done
 
 /** The cart built into WhatsApp, for shops that connect a Meta catalog. */
 function CatalogSheet({ done }: { done: Done }) {
-  const { data } = useQuery({ queryKey: ['practice-catalog'], queryFn: () => get<Product[]>('/shop/products') });
+  const products = useQuery({ queryKey: ['practice-catalog'], queryFn: () => get<Product[]>('/shop/products') });
+  const { data } = products;
   const shop = useQuery({ queryKey: ['practice-shop'], queryFn: () => get<{ currency: string }>('/shop') });
   const [cart, setCart] = useState<Record<string, number>>({});
-  if (!data || !shop.data) return <Loading />;
+  if (!data || !shop.data) return <Pending of={[products, shop]} />;
   const { currency } = shop.data;
   const count = Object.values(cart).reduce((sum, n) => sum + n, 0);
   return (

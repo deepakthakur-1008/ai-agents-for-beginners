@@ -4,7 +4,7 @@ import { Link } from 'wouter';
 import { post } from '../lib/api';
 import { plural } from '../lib/format';
 import type { ShopStatus } from '../lib/types';
-import { Button, CheckBox, Dialog, Empty, Loading, ask, toast, useAction } from '../ui/kit';
+import { Button, CheckBox, Dialog, Empty, Pending, ask, toast, useAction } from '../ui/kit';
 import { useMe, useProducts, useSettings } from './data';
 
 export const setShopStatus = (status: ShopStatus, more = {}) => post('/shop/status', { status, ...more });
@@ -12,7 +12,8 @@ export const setShopStatus = (status: ShopStatus, more = {}) => post('/shop/stat
 /** Lets real customers in. It says what changes first, and what is still missing. */
 export function OpenShop({ onClose }: { onClose: () => void }) {
   const { connected } = useMe();
-  const { data: products } = useProducts();
+  const all = useProducts();
+  const { data: products } = all;
   const { data: settings } = useSettings();
   const [clear, setClear] = useState(true);
   const [open, busy] = useAction(async () => {
@@ -20,7 +21,7 @@ export function OpenShop({ onClose }: { onClose: () => void }) {
     toast('Your shop is open');
     onClose();
   });
-  if (!products || !settings) return <Dialog title="Open your shop" onClose={onClose}><Loading /></Dialog>;
+  if (!products || !settings) return <Dialog title="Open your shop" onClose={onClose}><Pending of={all} /></Dialog>;
   const { cod, upi, razorpay, stripe } = settings.payments;
   const own = products.filter((p) => !p.practice && p.active).length;
   const canPay = cod || upi.enabled || [razorpay.enabled && 'razorpay', stripe.enabled && 'stripe'].some((id) => id && !settings.testKeys.includes(id));

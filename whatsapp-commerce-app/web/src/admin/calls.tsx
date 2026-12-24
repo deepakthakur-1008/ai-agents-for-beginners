@@ -9,7 +9,7 @@ import { collect, sendLeftovers } from '../lib/recordings';
 import { chime, ring, ringback } from '../lib/sound';
 import type { Call } from '../lib/types';
 import { openVoice, type CallRecorder, type Voice } from '../lib/voice';
-import { Avatar, Button, Dialog, Field, IconButton, Loading, OnTop, Problem, TextArea, cx, toast, toastError, useAction } from '../ui/kit';
+import { Avatar, Button, Dialog, Field, IconButton, OnTop, Pending, TextArea, cx, toast, toastError, useAction } from '../ui/kit';
 import { useCalling, useCallsNow, useMe, useSettings } from './data';
 
 interface Target { chatId: string; name: string }
@@ -291,7 +291,8 @@ function Status({ call, recording }: { call: Call | null; recording: boolean }) 
 
 function CallDialog({ chatId, name, onCall, onClose }: Target & { onCall: () => void; onClose: () => void }) {
   const { owner } = useMe();
-  const { data, error, refetch } = useCalling(chatId);
+  const calling = useCalling(chatId);
+  const { data } = calling;
   const [text, setText] = useState('May we call you about your order?');
   const first = firstName(name);
   const [askThem, asking] = useAction(async () => {
@@ -304,8 +305,7 @@ function CallDialog({ chatId, name, onCall, onClose }: Target & { onCall: () => 
   }, `Sent. ${first} can call you with one tap.`);
 
   const body = () => {
-    if (error && !data) return <Problem error={error} retry={() => void refetch()} />;
-    if (!data) return <Loading />;
+    if (!data) return <Pending of={calling} />;
     const { on, problem, allowed, permanent, until, unanswered, canAsk, askedAt, askAgainAt, how } = data;
     if (problem === 'blocked') return <p>You blocked {first}. Unblock them in the chat to call.</p>;
     if (problem === 'practice') return <p>{first} is a practice customer. Now that WhatsApp is connected, calls go to real people only.</p>;

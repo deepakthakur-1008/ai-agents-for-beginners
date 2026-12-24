@@ -1,4 +1,4 @@
-import { useEffect, useState, useSyncExternalStore } from 'react';
+import { useEffect, useRef, useState, useSyncExternalStore } from 'react';
 
 export function useDebounced<T>(value: T, ms = 250) {
   const [settled, setSettled] = useState(value);
@@ -17,6 +17,20 @@ export function useNow(every = 30_000) {
     return () => clearInterval(timer);
   }, [every]);
   return now;
+}
+
+/** For boxes that save what was typed when you leave them. A window that closes takes its boxes away without telling them. */
+export function useLeaving(leave: () => unknown) {
+  const writing = useRef(false);
+  const newest = useRef(leave);
+  newest.current = leave;
+  const left = () => {
+    if (!writing.current) return;
+    writing.current = false;
+    newest.current();
+  };
+  useEffect(() => left, []);
+  return { writing, watch: { onFocus: () => void (writing.current = true), onBlur: left } };
 }
 
 export function useMedia(query: string) {

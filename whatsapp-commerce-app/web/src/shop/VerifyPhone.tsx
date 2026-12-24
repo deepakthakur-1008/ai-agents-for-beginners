@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { post } from '../lib/api';
+import { ApiError, post } from '../lib/api';
 import { Button, Dialog, Field, Input, Loading, useAction } from '../ui/kit';
 import { usePass, useShop } from './data';
 
@@ -20,6 +20,8 @@ export function VerifyPhone({ phone, onClose, onDone }: { phone: string; onClose
       setSent(await post<{ practiceCode?: string }>('/shop/code', { phone }));
       setWait(WAIT);
     } catch (error) {
+      // Someone who closed this window and came back can use the code they just got.
+      if (error instanceof ApiError && error.code === 'code_sent') return setSent({}), setWait(WAIT);
       setProblem((error as Error).message);
     }
   };

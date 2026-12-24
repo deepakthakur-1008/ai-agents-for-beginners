@@ -7,7 +7,7 @@ import { downloadCsv } from '../lib/csv';
 import { count, duration, money, plural, toMajor } from '../lib/format';
 import { useStored } from '../lib/hooks';
 import type { Campaign } from '../lib/types';
-import { Button, Loading, Problem, Segmented, cx } from '../ui/kit';
+import { Button, Pending, Segmented, cx } from '../ui/kit';
 import { ChartPanel, DayChart, RankedBars, type Point } from './charts';
 import { useMe } from './data';
 import './reports.css';
@@ -46,9 +46,9 @@ const compact = (value: number, style: Intl.NumberFormatOptions, big: boolean) =
 
 export default function ReportsPage() {
   const [days, setDays] = useStored('report-days', '30');
-  const { data, error, refetch, isPlaceholderData } = useQuery({ queryKey: ['reports', days], queryFn: () => get<Reports>(`/reports?days=${days}`), placeholderData: (before) => before, staleTime: 60_000 });
-  if (error && !data) return <Problem error={error} retry={() => void refetch()} />;
-  if (!data) return <Loading />;
+  const report = useQuery({ queryKey: ['reports', days], queryFn: () => get<Reports>(`/reports?days=${days}`), placeholderData: (before) => before, staleTime: 60_000 });
+  const { data, isPlaceholderData } = report;
+  if (!data) return <Pending of={report} />;
   const save = () => downloadCsv(`report-${data.days}-days.csv`, [
     ['Date', `Sales (${data.currency})`, 'Orders', 'Messages received', 'Messages sent'],
     ...data.daily.map((d) => [d.date, toMajor(d.revenue, data.currency), d.orders, d.received, d.sent]),

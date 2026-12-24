@@ -6,10 +6,10 @@ import { post } from '../../lib/api';
 import { count, dateTime, plural } from '../../lib/format';
 import { useDebounced } from '../../lib/hooks';
 import type { Campaign, Template } from '../../lib/types';
-import { Avatar, Button, Dialog, Empty, Field, Input, LabelTag, Loading, Select, Switch, ask, cx, toast, useAction } from '../../ui/kit';
+import { Avatar, Button, Dialog, Empty, Field, Input, LabelTag, Pending, Select, Switch, ask, cx, toast, useAction } from '../../ui/kit';
 import { Preview } from '../chats/SendInteractive';
 import { HeaderPhoto, needsPhoto, templateTitle } from '../chats/SendTemplate';
-import { useContacts, useCoupons, useLabels, useMe, useTemplates } from '../data';
+import { useContacts, useLabels, useMe, useTemplates, useWorkingCoupons } from '../data';
 
 // These are about one person's order or cart, so they make no sense for a crowd.
 const PERSONAL = ['order', 'items', 'total', 'delivery'];
@@ -23,10 +23,9 @@ const localTime = (at: number) => new Date(at - new Date(at).getTimezoneOffset()
 
 export function NewBroadcast({ onClose, onDone }: { onClose: () => void; onDone: (campaign: Campaign) => void }) {
   const { store, connected } = useMe();
-  const { data: templates } = useTemplates();
-  const { data: allCoupons = [] } = useCoupons();
-  // Real customers cannot use an offer that only exists for practising.
-  const coupons = allCoupons.filter((c) => c.active && (!connected || !c.practice));
+  const all = useTemplates();
+  const { data: templates } = all;
+  const coupons = useWorkingCoupons(!connected);
   const [templateId, setTemplateId] = useState('');
   const [values, setValues] = useState<Record<string, string>>({});
   const [photo, setPhoto] = useState('');
@@ -86,7 +85,7 @@ export function NewBroadcast({ onClose, onDone }: { onClose: () => void; onDone:
   if (!template) {
     return (
       <Dialog title="What do you want to send?" onClose={onClose}>
-        {!templates ? <Loading /> : (
+        {!templates ? <Pending of={all} /> : (
           <>
             <ul className="template-list">
               {usable.map((t) => (

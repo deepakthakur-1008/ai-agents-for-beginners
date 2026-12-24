@@ -6,7 +6,7 @@ import { mediaUrl, post, remove } from '../lib/api';
 import { dayLabel, plural, timeOf } from '../lib/format';
 import { useDebounced } from '../lib/hooks';
 import type { Call } from '../lib/types';
-import { Avatar, Button, Empty, IconButton, Loading, Pill, Problem, Segmented, ask, cx, toast, toastError } from '../ui/kit';
+import { Avatar, Button, Empty, IconButton, Pending, Pill, Segmented, ask, cx, toast, toastError } from '../ui/kit';
 import { openPhone } from './App';
 import { callCustomer } from './calls';
 import { useCallLog, useMe } from './data';
@@ -42,7 +42,8 @@ export default function CallsPage() {
   const [q, setQ] = useState('');
   const [picking, setPicking] = useState(false);
   const search = useDebounced(q.trim());
-  const { data, error, refetch, hasNextPage, fetchNextPage, isFetchingNextPage } = useCallLog({ filter, q: search });
+  const log = useCallLog({ filter, q: search });
+  const { data, hasNextPage, fetchNextPage, isFetchingNextPage } = log;
   const calls = data?.pages.flatMap((page) => page.calls) ?? [];
   const missed = data?.pages.at(-1)?.missed ?? 0;
   const usable = connected || practising;
@@ -67,7 +68,7 @@ export default function CallsPage() {
             />
           </div>
         )}
-        {error && !data ? <Problem error={error} retry={() => void refetch()} /> : !data ? <Loading /> : calls.length ? (
+        {!data ? <Pending of={log} /> : calls.length ? (
           <>
             {byDay(calls).map((day) => (
               <section key={day.label} className="call-day">

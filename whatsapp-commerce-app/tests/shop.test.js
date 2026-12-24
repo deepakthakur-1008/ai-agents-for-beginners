@@ -284,8 +284,9 @@ test('the phone check: right code, wrong code, too many tries', async () => {
   const order = { ...shopper, items: [{ productId: candle.id, quantity: 1 }], paymentMethod: 'cod' };
   await assert.rejects(world.visitor('POST', '/shop/orders', order), { code: 'verify_phone' });
   await world.visitor('POST', '/shop/code', { phone: shopper.phone });
-  await assert.rejects(world.visitor('POST', '/shop/code', { phone: shopper.phone }), { status: 429 });
+  const { practiceCode } = await world.visitor('POST', '/shop/code', { phone: shopper.phone }); // While practising, a new one can be had at once.
   const code = world.last(world.core.contacts.byPhone('447700900777')).content.text.match(/\d{6}/)[0];
+  assert.equal(practiceCode, code);
   const wrong = code === '000000' ? '111111' : '000000';
   await assert.rejects(world.visitor('POST', '/shop/code/check', { phone: shopper.phone, code: wrong }), /not right/);
   const { pass } = await world.visitor('POST', '/shop/code/check', { phone: shopper.phone, code });

@@ -52,6 +52,13 @@ export function userService({ db, now, emit, passwords }) {
       onlyOnce();
       return add({ ...input, role: 'owner', first: true });
     },
+    /** The way back in for an owner who forgot the password. Whoever calls this has checked that they are the owner. */
+    async resetOwner({ email, password }) {
+      const owner = db.get("SELECT * FROM users WHERE email = ? AND role = 'owner' AND active = 1", oneLine(email, 160).toLowerCase()) ?? fail('No owner signs in with that email.');
+      db.run('UPDATE users SET password_hash = ? WHERE id = ?', await passwords.hash(checkPassword(password)), owner.id);
+      db.run('DELETE FROM sessions WHERE user_id = ?', owner.id);
+      return view(owner);
+    },
     invite: ({ name, email, password, role }) => add({ name, email, password, role: role === 'owner' ? 'owner' : 'agent' }),
     startSession,
 

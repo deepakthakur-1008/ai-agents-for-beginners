@@ -2,7 +2,7 @@ import { ArrowLeft, Check, MessageCircle, ShoppingCart } from 'lucide-react';
 import { useState } from 'react';
 import { Link, useLocation } from 'wouter';
 import { ApiError, post } from '../lib/api';
-import { Button, Empty, Loading, Problem, cx, useAction } from '../ui/kit';
+import { Button, Empty, Pending, cx, useAction } from '../ui/kit';
 import { useCart, useProduct, useShop } from './data';
 import { Perks, Photo, Price, ProductCard, Stepper, openChat, useTitle } from './parts';
 
@@ -10,7 +10,8 @@ export function ProductPage({ slug }: { slug: string }) {
   const shop = useShop();
   const [, go] = useLocation();
   const { add, items } = useCart();
-  const { data: product, error, refetch } = useProduct(slug);
+  const found = useProduct(slug);
+  const { data: product, error } = found;
   const [picture, setPicture] = useState(0);
   const [option, setOption] = useState<string | null>(null);
   const [quantity, setQuantity] = useState(1);
@@ -35,12 +36,15 @@ export function ProductPage({ slug }: { slug: string }) {
     if (chat) openChat(chat);
   });
 
-  if (error && !product) {
-    return error instanceof ApiError && error.status === 404
-      ? <div className="in"><Empty page icon={ShoppingCart} title="This product is no longer for sale" action={<Link className="btn primary" href="/">See what else we have</Link>} /></div>
-      : <div className="in"><Problem error={error} retry={() => void refetch()} /></div>;
+  if (!product) {
+    return (
+      <div className="in">
+        {error instanceof ApiError && error.status === 404
+          ? <Empty page icon={ShoppingCart} title="This product is no longer for sale" action={<Link className="btn primary" href="/">See what else we have</Link>} />
+          : <Pending of={found} />}
+      </div>
+    );
   }
-  if (!product) return <Loading />;
   const { name, price, compareAt, description, images, options, soldOut, left, category, chat, related } = product;
   const photos = images.length ? images : [product.image];
   const inCart = items.reduce((sum, other) => sum + (other.productId === product.id ? other.quantity : 0), 0);

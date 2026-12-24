@@ -23,7 +23,7 @@ export function Recording({ recorder, onDone, label = 'Send voice message', icon
     onDone(await recorder.stop());
   };
   return (
-    <div className="write recording-bar">
+    <div className="recording-bar">
       <IconButton label="Throw away" icon={Trash2} onClick={() => { kept.current = true; recorder.cancel(); onDone(null); }} />
       <span className="time" role="timer">{seconds(passed)}</span>
       <span className="levels" aria-hidden>{levels.map((level, index) => <i key={index} style={{ height: `${10 + level * 90}%` }} />)}</span>

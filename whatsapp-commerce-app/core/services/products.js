@@ -49,7 +49,7 @@ export function productService({ db, now, emit, settings, publicUrl, practising 
     const compareAt = has('compareAt') ? (input.compareAt ? readPrice(input.compareAt, 'The old price') : null) : (current?.compare_at ?? null);
     const stock = has('stock') ? (input.stock === null || input.stock === '' ? null : Number(input.stock)) : (current?.stock ?? null);
     if (stock !== null && !(Number.isInteger(stock) && stock >= 0 && stock < 1e7)) fail('Stock must be a whole number, or empty for no limit.');
-    const images = has('images') ? input.images.filter((id) => db.get('SELECT 1 FROM media WHERE id = ? AND is_public = 1', id)).slice(0, 8) : parseJson(current?.images, []);
+    const images = has('images') ? [input.images ?? []].flat().filter((id) => db.get('SELECT 1 FROM media WHERE id = ? AND is_public = 1', id)).slice(0, 8) : parseJson(current?.images, []);
     return {
       name,
       description: has('description') ? clean(input.description, 4000) || null : (current?.description ?? null),

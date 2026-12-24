@@ -1,12 +1,14 @@
 import { Ban, Download, FileUp, MessageCircle, Phone, Search, Tag, Trash2, UserPlus, UsersRound, X } from 'lucide-react';
 import { useRef, useState } from 'react';
 import { Link, useLocation } from 'wouter';
+import { isShortened } from '../../../core/lib/places.js';
+import { decodeText } from '../../../core/lib/util.js';
 import { get, post, queryText, remove } from '../lib/api';
 import { downloadCsv, readContacts, type ImportRow } from '../lib/csv';
 import { count, listTime, money, plural, toMajor, waLink } from '../lib/format';
 import { useDebounced } from '../lib/hooks';
 import type { Contact, Conversation } from '../lib/types';
-import { Avatar, Button, CheckBox, Dialog, Empty, Field, Input, Loading, Menu, Problem, Segmented, TextArea, ask, toast, toastError, useAction } from '../ui/kit';
+import { Avatar, Button, CheckBox, Dialog, Empty, Field, Input, Menu, Pending, Segmented, TextArea, ask, toast, toastError, useAction } from '../ui/kit';
 import { callCustomer } from './calls';
 import { ContactInfo, useContact } from './ContactInfo';
 import { useContacts, useLabels, useMe } from './data';
@@ -32,7 +34,8 @@ export default function CustomersPage({ id }: { id: string | null }) {
   const [dialog, setDialog] = useState<'add' | 'import' | null>(null);
   const { data: labels = [] } = useLabels();
   const query = { q: useDebounced(q.trim()), filter, label };
-  const { data, error, refetch } = useContacts({ ...query, limit });
+  const people = useContacts({ ...query, limit });
+  const { data } = people;
   const chosen = labels.find((l) => l.id === label);
 
   const [save, saving] = useAction(async () => {
@@ -71,7 +74,7 @@ export default function CustomersPage({ id }: { id: string | null }) {
             />
           )}
         </div>
-        {error && !data ? <Problem error={error} retry={() => void refetch()} /> : !data ? <Loading /> : data.contacts.length ? (
+        {!data ? <Pending of={people} /> : data.contacts.length ? (
           <>
             <ul className="list">
               {data.contacts.map((c) => (
@@ -102,7 +105,8 @@ export default function CustomersPage({ id }: { id: string | null }) {
 function Customer({ id, onClose }: { id: string; onClose: () => void }) {
   const [, go] = useLocation();
   const { owner, connected } = useMe();
-  const { data: contact, error } = useContact(id);
+  const found = useContact(id);
+  const { data: contact } = found;
   const withChat = (then: (chat: Conversation) => void) => () => void post<Conversation>('/conversations', { contactId: id }).then(then, toastError);
   const block = async () => {
     const yes = contact!.blocked || (await ask({ title: `Block ${contact!.name}?`, text: 'They can no longer write to you on WhatsApp, and you cannot write to them.', action: 'Block', danger: true }));
@@ -130,7 +134,7 @@ function Customer({ id, onClose }: { id: string; onClose: () => void }) {
         </>
       ))}
     >
-      {error && !contact ? <Problem error={error} /> : !contact ? <Loading /> : (
+      {!contact ? <Pending of={found} /> : (
         <div className="details-body">
           <ContactInfo contact={contact}>
             <section>
@@ -173,11 +177,15 @@ function ImportCustomers({ onClose }: { onClose: () => void }) {
   const [rows, setRows] = useState<ImportRow[] | null>(null);
   const [agreed, setAgreed] = useState(false);
   const [result, setResult] = useState<Imported | null>(null);
+  const [problem, setProblem] = useState('');
   const read = async (file?: File) => {
     if (!file) return;
-    if (/\.xlsx?$/i.test(file.name)) return toast('Open the file in Excel or Google Sheets, choose “Save as” or “Download”, and pick CSV.', 'bad');
-    const list = readContacts(await file.text());
-    if (!list.some((r) => r.phone)) return toast('No phone numbers were found. The file needs a column called Phone.', 'bad');
+    if (/\.xlsx?$/i.test(file.name)) return setProblem('Open the file in Excel or Google Sheets, choose “Save as” or “Download”, and pick CSV.');
+    const list = readContacts(decodeText(new Uint8Array(await file.arrayBuffer())));
+    if (!list.some((r) => r.phone)) return setProblem('No phone numbers were found. The file needs a column called Phone.');
+    const short = list.find((r) => isShortened(r.phone));
+    if (short) return setProblem(`Excel shortened some phone numbers, such as ${short.phone}, so their last digits are missing. In Excel, mark the Phone column, choose Format Cells, Number, with 0 decimal places. Then save the file as CSV again.`);
+    setProblem('');
     setRows(list);
   };
   const [send, busy] = useAction(async () => setResult(await post<Imported>('/contacts/import', { rows, agreed })));
@@ -217,6 +225,7 @@ function ImportCustomers({ onClose }: { onClose: () => void }) {
               <button type="button" className="pick-file first" onClick={() => picker.current!.click()} onDragOver={(event) => event.preventDefault()} onDrop={(event) => (event.preventDefault(), void read(event.dataTransfer.files[0]))}>
                 <FileUp aria-hidden /><span>Choose a file</span><small>or drop it here</small>
               </button>
+              {problem && <p className="problem" role="alert">{problem}</p>}
               <Button kind="quiet" icon={Download} onClick={() => downloadCsv('customers-example.csv', [['Name', 'Phone', 'Email', 'Labels'], ['Asha Rao', '+91 98765 43210', 'asha@example.com', 'Regular']])}>Download an example</Button>
             </>
           )}

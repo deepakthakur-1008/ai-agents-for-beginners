@@ -6,7 +6,7 @@ import { Link } from 'wouter';
 import { remove } from '../lib/api';
 import { count, firstName, listTime, money, plural } from '../lib/format';
 import { useStored } from '../lib/hooks';
-import { Button, IconButton, Loading, Problem, cx, toastError } from '../ui/kit';
+import { Button, IconButton, Pending, cx, toastError } from '../ui/kit';
 import { openPhone } from './App';
 import { useHome, useMe, type Home } from './data';
 import { OpenShop, ReopenButton } from './OpenShop';
@@ -14,10 +14,10 @@ import './home.css';
 
 export function HomePage() {
   const { user, connected, practising } = useMe();
-  const { data, error, refetch } = useHome();
+  const home = useHome();
+  const { data } = home;
   const [opening, setOpening] = useState(false);
-  if (error && !data) return <Problem error={error} retry={() => void refetch()} />;
-  if (!data) return <Loading />;
+  if (!data) return <Pending of={home} />;
   const hour = new Date().getHours();
   return (
     <div className="page">

@@ -6,7 +6,7 @@ import { mediaUrl, post, remove } from '../../lib/api';
 import { dateTime } from '../../lib/format';
 import { useDebounced } from '../../lib/hooks';
 import type { ConversationDetails, Message } from '../../lib/types';
-import { Avatar, Button, Dialog, Input, MenuList, Popover, ask, copy, cx, toast, toastError, useAction, type MenuItem } from '../../ui/kit';
+import { Avatar, Button, Dialog, Input, MenuList, Pending, Popover, ask, copy, cx, toast, toastError, useAction, type MenuItem } from '../../ui/kit';
 import { useChatSearch, useConversations, useMe, type ThreadData } from '../data';
 import { EditAnswer } from '../EditAnswer';
 import { reactTo } from './ChatView';
@@ -168,7 +168,8 @@ function ForwardDialog({ message, onClose }: { message: Message; onClose: () => 
   const found = useChatSearch(search);
   const now = Date.now();
   // Outside 24 hours only templates are allowed, so only offer chats that can take this message.
-  const shown = ((search ? found.data : recent.data)?.conversations ?? []).filter((c) => (c.windowEndsAt ?? 0) > now && !c.contact.blocked && c.contact.practice !== connected);
+  const chats = search ? found : recent;
+  const shown = (chats.data?.conversations ?? []).filter((c) => (c.windowEndsAt ?? 0) > now && !c.contact.blocked && c.contact.practice !== connected);
   const [send, busy] = useAction(async () => {
     const results = await post<Message[]>(`/messages/${message.id}/forward`, { to: [...chosen.keys()] });
     const failed = results.filter((m) => m.status === 'failed');
@@ -194,7 +195,7 @@ function ForwardDialog({ message, onClose }: { message: Message; onClose: () => 
             <span className="chat-main"><strong>{c.contact.name}</strong></span>
           </button>
         ))}
-        {!shown.length && <p className="hint">Only customers who wrote in the last 24 hours can get a forwarded message.</p>}
+        {!chats.data ? <Pending of={chats} /> : !shown.length && <p className="hint">Only customers who wrote in the last 24 hours can get a forwarded message.</p>}
       </div>
     </Dialog>
   );

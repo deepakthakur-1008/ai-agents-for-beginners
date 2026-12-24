@@ -7,7 +7,7 @@ import { money, priceText, readPrice } from '../lib/format';
 import { useDebounced } from '../lib/hooks';
 import { uploadFile } from '../lib/media';
 import type { Product } from '../lib/types';
-import { Button, Dialog, Empty, Field, IconButton, Input, Loading, Pill, Problem, Switch, TextArea, ask, cx, toast, toastError, useAction } from '../ui/kit';
+import { Button, Dialog, Empty, Field, IconButton, Input, Pending, Pill, Switch, TextArea, ask, cx, toast, toastError, useAction } from '../ui/kit';
 import { Thumb } from './chats/selling';
 import { useMe, useProducts } from './data';
 import './products.css';
@@ -17,8 +17,9 @@ export default function ProductsPage({ id }: { id: string | null }) {
   const { currency } = useMe();
   const [q, setQ] = useState('');
   const search = useDebounced(q.trim());
-  const { data, error, refetch } = useProducts(search);
-  const { data: opened } = useQuery({ queryKey: ['products', 'one', id], queryFn: () => get<Product>(`/products/${id}`), enabled: Boolean(id) && id !== 'new', staleTime: 0, gcTime: 0 });
+  const products = useProducts(search);
+  const { data } = products;
+  const opened = useQuery({ queryKey: ['products', 'one', id], queryFn: () => get<Product>(`/products/${id}`), enabled: Boolean(id) && id !== 'new', staleTime: 0, gcTime: 0 });
   const close = () => go('/products');
   return (
     <div className="page">
@@ -35,7 +36,7 @@ export default function ProductsPage({ id }: { id: string | null }) {
             {q && <button type="button" onClick={() => setQ('')} aria-label="Clear search"><X aria-hidden /></button>}
           </div>
         </div>
-        {error && !data ? <Problem error={error} retry={() => void refetch()} /> : !data ? <Loading /> : data.length ? (
+        {!data ? <Pending of={products} /> : data.length ? (
           <ul className="list">
             {data.map((p) => (
               <li key={p.id}>
@@ -58,7 +59,7 @@ export default function ProductsPage({ id }: { id: string | null }) {
         )}
       </div>
       {id === 'new' && <Editor onClose={close} />}
-      {id && id !== 'new' && opened && <Editor key={opened.id} product={opened} onClose={close} />}
+      {id && id !== 'new' && (opened.data ? <Editor key={id} product={opened.data} onClose={close} /> : <Dialog title="Product" onClose={close}><Pending of={opened} /></Dialog>)}
     </div>
   );
 }

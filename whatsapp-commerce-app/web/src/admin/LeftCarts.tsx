@@ -3,14 +3,14 @@ import { Link } from 'wouter';
 import { post } from '../lib/api';
 import { listTime, money } from '../lib/format';
 import type { LeftCart } from '../lib/types';
-import { Button, Empty, Loading, Problem, toast, useAction } from '../ui/kit';
+import { Button, Empty, Pending, toast, useAction } from '../ui/kit';
 import { useLeftCarts } from './data';
 
 /** People who filled a cart and left, so the owner can ask whether they still want it. */
 export function LeftCarts() {
-  const { data, error, refetch } = useLeftCarts();
-  if (error && !data) return <Problem error={error} retry={() => void refetch()} />;
-  if (!data) return <Loading />;
+  const carts = useLeftCarts();
+  const { data, refetch } = carts;
+  if (!data) return <Pending of={carts} />;
   if (!data.length) {
     return <Empty icon={ShoppingCart} title="No carts left behind">When someone who agreed to hear from you fills a cart and leaves, you can remind them here.</Empty>;
   }

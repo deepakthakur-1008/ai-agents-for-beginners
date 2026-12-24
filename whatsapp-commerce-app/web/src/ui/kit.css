@@ -109,6 +109,11 @@ small { font-size: 13px; }
 .btn.quiet:hover:not(:disabled) { background: var(--primary-soft); }
 .btn.danger { background: transparent; border-color: var(--danger); color: var(--danger-ink); }
 .btn.danger:hover:not(:disabled) { background: var(--danger-soft); }
+.text-button { padding: 6px 0; border: 0; background: none; color: var(--primary-ink); font-weight: 600; text-align: left; text-decoration: underline; text-underline-offset: 3px; justify-self: start; }
+.text-button:disabled { color: var(--ink-3); text-decoration: none; }
+.text-button svg { display: inline; width: 16px; height: 16px; margin-right: 4px; vertical-align: -3px; }
+.hint .text-button { padding: 0; }
+
 .icon-btn {
   position: relative; display: inline-grid; place-items: center; width: 40px; height: 40px; flex: none; border: 0; border-radius: 10px; background: transparent; color: var(--ink-2);
 }

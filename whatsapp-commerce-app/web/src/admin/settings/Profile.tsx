@@ -4,14 +4,13 @@ import { useRef, useState } from 'react';
 import { api, get, mediaUrl, patch, post } from '../../lib/api';
 import { BUSINESS_KINDS, type Profile } from '../../lib/business';
 import { uploadFile } from '../../lib/media';
-import { Avatar, Button, Field, Input, Loading, Problem, Select, Switch, TextArea, toastError, useAction } from '../../ui/kit';
+import { Avatar, Button, Field, Input, Pending, Select, Switch, TextArea, toastError, useAction } from '../../ui/kit';
 import { useMe, useSettings } from '../data';
 import { Panel } from './section';
 
 export function ProfileSettings() {
-  const { data, error, refetch } = useQuery({ queryKey: ['profile'], queryFn: () => get<Profile>('/profile') });
-  if (error && !data) return <Problem error={error} retry={() => void refetch()} />;
-  return data ? <Loaded profile={data} refetch={refetch} /> : <Loading />;
+  const profile = useQuery({ queryKey: ['profile'], queryFn: () => get<Profile>('/profile') });
+  return profile.data ? <Loaded profile={profile.data} refetch={profile.refetch} /> : <Pending of={profile} />;
 }
 
 function Loaded({ profile, refetch }: { profile: Profile; refetch: () => Promise<unknown> }) {

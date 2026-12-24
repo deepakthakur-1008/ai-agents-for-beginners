@@ -3,12 +3,13 @@ import { useState } from 'react';
 import { patch, post, remove } from '../../lib/api';
 import { count, dateOf, money, readPrice } from '../../lib/format';
 import type { Coupon } from '../../lib/types';
-import { Button, Dialog, Empty, Field, IconButton, Input, Loading, Pill, Problem, Segmented, Switch, ask, copy, toast, toastError, useAction } from '../../ui/kit';
+import { Button, Dialog, Empty, Field, IconButton, Input, Pending, Pill, Segmented, Switch, ask, copy, toast, toastError, useAction } from '../../ui/kit';
 import { useCoupons, useMe, useSettings } from '../data';
 
 export function Coupons() {
   const { currency, practising } = useMe();
-  const { data, error, refetch } = useCoupons();
+  const coupons = useCoupons();
+  const { data } = coupons;
   const { data: settings } = useSettings();
   const [adding, setAdding] = useState(false);
   const drop = async (coupon: Coupon) => {
@@ -26,7 +27,7 @@ export function Coupons() {
         <p className="muted">Customers type the code at checkout, on your website or in the chat.</p>
         <Button kind="primary" icon={Plus} onClick={() => setAdding(true)}>New code</Button>
       </div>
-      {error && !data ? <Problem error={error} retry={() => void refetch()} /> : !data ? <Loading /> : data.length ? (
+      {!data ? <Pending of={coupons} /> : data.length ? (
         <ul className="list">
           {data.map((c) => (
             <li key={c.code} className="list-row coupon-row">
@@ -49,10 +50,12 @@ function NewCoupon({ onClose }: { onClose: () => void }) {
   const [form, setForm] = useState({ code: '', kind: 'percent' as Coupon['kind'], value: '', minTotal: '', maxUses: '', expires: '' });
   const set = (key: keyof typeof form) => (event: React.ChangeEvent<HTMLInputElement>) => setForm({ ...form, [key]: event.target.value });
   const [save, busy] = useAction(async () => {
+    const percent = Number(form.value.replace(',', '.').replace(/[^\d.]/g, ''));
+    if (form.kind === 'percent' && !Number.isInteger(percent)) throw new Error('Use whole percents, such as 10 or 15.');
     await post('/coupons', {
       code: form.code,
       kind: form.kind,
-      value: form.kind === 'percent' ? Math.round(Number(form.value.replace(/[^\d.]/g, ''))) : readPrice(form.value, currency) ?? 0,
+      value: form.kind === 'percent' ? percent : readPrice(form.value, currency) ?? 0,
       minTotal: readPrice(form.minTotal, currency),
       maxUses: form.maxUses,
       // The last day counts in full.

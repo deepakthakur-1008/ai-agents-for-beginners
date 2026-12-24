@@ -4,7 +4,7 @@ import { useState } from 'react';
 import { Link } from 'wouter';
 import { ApiError, get, post } from '../lib/api';
 import { moment, money } from '../lib/format';
-import { Button, Empty, Loading, Problem, copy, cx, useAction } from '../ui/kit';
+import { Button, Empty, Pending, copy, cx, useAction } from '../ui/kit';
 import type { ShopOrder, ShopOrderPage } from './data';
 import { Photo, Sums, useTitle } from './parts';
 
@@ -26,20 +26,24 @@ export function OrderPage({ token }: { token: string }) {
   const [asked] = useState(() => new URLSearchParams(location.search));
   const [placed] = useState(() => Boolean(history.state?.placed));
   const backFromPaying = asked.has('paid') || asked.get('razorpay_payment_link_status') === 'paid';
-  const { data: order, error, refetch } = useQuery({
+  const found = useQuery({
     queryKey: ['order', token],
     queryFn: () => get<ShopOrderPage>(`/shop/orders/${encodeURIComponent(token)}`),
     // The payment company or the shop may have news at any moment.
     refetchInterval: ({ state }) => (state.data?.status === 'new' ? (backFromPaying ? 4000 : 10_000) : 60_000),
     staleTime: 0,
   });
+  const { data: order, error } = found;
   useTitle(order && `Order ${order.label}`);
-  if (error && !order) {
-    return error instanceof ApiError && error.status === 404
-      ? <div className="in"><Empty page icon={PackageX} title="We cannot find that order" action={<Link className="btn" href="/orders">My orders</Link>}>Check that you copied the whole link.</Empty></div>
-      : <div className="in"><Problem error={error} retry={() => void refetch()} /></div>;
+  if (!order) {
+    return (
+      <div className="in">
+        {error instanceof ApiError && error.status === 404
+          ? <Empty page icon={PackageX} title="We cannot find that order" action={<Link className="btn" href="/orders">My orders</Link>}>Check that you copied the whole link.</Empty>
+          : <Pending of={found} />}
+      </div>
+    );
   }
-  if (!order) return <Loading />;
   const [title, text] = headline(order, placed);
   const checking = backFromPaying && order.status === 'new';
   return (
@@ -47,7 +51,7 @@ export function OrderPage({ token }: { token: string }) {
       <header className="order-head">
         <p className="muted">Order {order.label}, {moment(order.createdAt)}</p>
         <h1>{checking ? 'We are checking your payment' : title}</h1>
-        <p>{checking ? 'This takes a few seconds. You can also close this page: we will tell you when it is done.' : text}</p>
+        <p>{checking ? `This takes a few seconds.${order.tellsPaid ? ' You can also close this page: we will tell you on WhatsApp when it is done.' : ''}` : text}</p>
         {order.practice && <p className="tag-note">This is a practice order. Nothing will be sent or charged.</p>}
         {order.status === 'shipped' && order.trackingUrl && <a className="btn primary" href={order.trackingUrl} target="_blank" rel="noopener noreferrer"><ExternalLink aria-hidden /><span>Follow the delivery</span></a>}
       </header>

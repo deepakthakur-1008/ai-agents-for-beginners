@@ -9,7 +9,7 @@ import { useMedia } from '../lib/hooks';
 import { useLive, useOnline } from '../lib/live';
 import { getTheme, setTheme, type Theme } from '../lib/theme';
 import { Phone, type Ringing } from '../phone/Phone';
-import { Avatar, Loading, Menu, Problem, cx, type MenuItem } from '../ui/kit';
+import { Avatar, Loading, Menu, Pending, cx, type MenuItem } from '../ui/kit';
 import { CallCenter } from './calls';
 import { ChatsPage } from './chats/ChatsPage';
 import { useHome, useMe, useSession, useSync } from './data';
@@ -29,7 +29,8 @@ const ReportsPage = lazy(() => import('./ReportsPage'));
 const SettingsPage = lazy(() => import('./settings/SettingsPage'));
 
 export function App() {
-  const { data, error, refetch } = useSession();
+  const session = useSession();
+  const { data } = session;
   const client = useQueryClient();
   useEffect(() => {
     const signedOut = () => {
@@ -39,8 +40,7 @@ export function App() {
     window.addEventListener('signed-out', signedOut);
     return () => window.removeEventListener('signed-out', signedOut);
   }, [client]);
-  if (error && !data) return <Problem error={error} retry={() => void refetch()} />;
-  if (!data) return <Loading />;
+  if (!data) return <Pending of={session} />;
   if (!data.user) return <SignInPage session={data} />;
   if (data.needsSetup) return <SetupPage owner={data.user.role === 'owner'} />;
   return (

@@ -161,7 +161,8 @@ img.photo { max-height: 220px; object-fit: cover; margin-bottom: 7px; }
 .player input::-webkit-slider-thumb { appearance: none; width: 13px; height: 13px; margin-top: -4.5px; border-radius: 50%; background: var(--primary); }
 .player input::-moz-range-thumb { width: 13px; height: 13px; border: 0; border-radius: 50%; background: var(--primary); }
 .player-kind { width: 18px; height: 18px; opacity: 0.6; }
-.write.recording-bar { align-items: center; gap: 12px; }
+.recording-bar { flex: 1; min-width: 0; display: flex; align-items: center; gap: 12px; }
+.recording-bar .icon-btn { width: 42px; height: 42px; }
 .recording-bar .time { font-weight: 650; font-variant-numeric: tabular-nums; min-width: 42px; }
 .levels { flex: 1; min-width: 0; height: 32px; display: flex; align-items: center; justify-content: flex-end; gap: 3px; overflow: hidden; }
 .levels i { flex: none; width: 3px; border-radius: 3px; background: var(--danger); }

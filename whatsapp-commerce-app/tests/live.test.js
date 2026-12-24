@@ -208,6 +208,7 @@ test('login codes stop when somebody asks for a great many', async () => {
   const ask = (phone) => world.visitor('POST', '/shop/code', { phone });
   await ask('9811122233');
   assert.equal(meta.sent().at(-1).template.name, 'login_code');
+  await assert.rejects(ask('9811122233'), { status: 429, code: 'code_sent' }, 'one at a time, and the page knows that the first one still counts');
   for (let i = 0; i < 100; i++) world.core.db.run("INSERT INTO otps (phone, code_hash, expires_at, sent_at) VALUES (?, 'x', ?, ?)", `91990000${1000 + i}`, world.now() + HOUR, world.now());
   await assert.rejects(ask('9811122244'), { status: 503 });
   assert.match((await world.api('GET', '/home')).alerts.map((a) => a.text).join(), /codes/i);

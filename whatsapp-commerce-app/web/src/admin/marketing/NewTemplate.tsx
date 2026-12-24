@@ -4,7 +4,7 @@ import { mediaUrl, post } from '../../lib/api';
 import { uploadFile } from '../../lib/media';
 import { Button, Dialog, Field, IconButton, Input, Segmented, Select, TextArea, toast, toastError, useAction } from '../../ui/kit';
 import { Preview } from '../chats/SendInteractive';
-import { useMe } from '../data';
+import { useMe, useSettings } from '../data';
 
 const DETAILS: [string, string][] = [['name', 'Customer’s name'], ['store', 'Shop name'], ['offer', 'Offer'], ['code', 'Offer code'], ['date', 'Date']];
 const LANGUAGES = ['en', 'en_GB', 'en_US', 'hi', 'bn', 'gu', 'kn', 'ml', 'mr', 'pa', 'ta', 'te', 'ur', 'ar', 'id', 'ms', 'es', 'es_MX', 'pt_BR', 'pt_PT', 'fr', 'de', 'it', 'nl', 'tr', 'ru', 'sw', 'ha', 'zu', 'af', 'vi', 'th', 'zh_CN', 'ja', 'ko'];
@@ -21,6 +21,7 @@ const NEEDS: Partial<Record<NewButton['type'], { label: string; example: string 
 
 export function NewTemplate({ onClose }: { onClose: () => void }) {
   const { connected, store } = useMe();
+  const { data: settings } = useSettings();
   const area = useRef<HTMLTextAreaElement>(null);
   const picker = useRef<HTMLInputElement>(null);
   const [form, setForm] = useState({ name: '', category: 'MARKETING', language: 'en', header: 'none', heading: '', photo: '', text: '', footer: '' });
@@ -115,7 +116,7 @@ export function NewTemplate({ onClose }: { onClose: () => void }) {
                     </div>
                   );
                 })}
-                {buttons.length < 5 && <Button small kind="quiet" icon={Plus} onClick={() => setButtons([...buttons, { type: 'URL', title: 'Shop now', value: `${location.origin}/shop` }])}>Add a button</Button>}
+                {buttons.length < 5 && <Button small kind="quiet" icon={Plus} onClick={() => setButtons([...buttons, { type: 'URL', title: 'Shop now', value: `${settings?.publicUrl ?? location.origin}/shop` }])}>Add a button</Button>}
                 {form.category === 'MARKETING' && !buttons.some((b) => /stop/i.test(b.title)) && <p className="hint">Keep a “Stop offers” button. People who cannot stop offers block you instead, and WhatsApp then limits your number.</p>}
               </>
             )}

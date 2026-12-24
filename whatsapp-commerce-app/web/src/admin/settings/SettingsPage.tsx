@@ -2,7 +2,7 @@ import { ChevronLeft, ChevronRight, Clock3, Coins, CreditCard, DatabaseBackup, G
 import type { ComponentType } from 'react';
 import { Link } from 'wouter';
 import { useMedia } from '../../lib/hooks';
-import { Loading, Problem, cx } from '../../ui/kit';
+import { Pending, cx } from '../../ui/kit';
 import { useMe, useSettings } from '../data';
 import { CallSettings } from './Calls';
 import { ConnectSettings } from './Connect';
@@ -48,7 +48,7 @@ const GROUPS: { title: string; tabs: Tab[] }[] = [
 export default function SettingsPage({ tab }: { tab: string | null }) {
   const { owner } = useMe();
   const small = useMedia('(max-width: 900px)');
-  const { data, error, refetch } = useSettings();
+  const settings = useSettings();
   const groups = GROUPS.map((g) => ({ ...g, tabs: g.tabs.filter((t) => owner || t.everyone) })).filter((g) => g.tabs.length);
   const all = groups.flatMap((g) => g.tabs);
   const open = all.find((t) => t.id === tab) ?? (small ? null : all[0]!);
@@ -74,7 +74,7 @@ export default function SettingsPage({ tab }: { tab: string | null }) {
           <div className="settings-body">
             {small && <Link href="/settings" className="back"><ChevronLeft aria-hidden /> Settings</Link>}
             <header className="page-head"><div><h1>{open.label}</h1></div></header>
-            {error && !data ? <Problem error={error} retry={() => void refetch()} /> : data ? <open.page key={open.id} /> : <Loading />}
+            {settings.data ? <open.page key={open.id} /> : <Pending of={settings} />}
           </div>
         )}
       </div>

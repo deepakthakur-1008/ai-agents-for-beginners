@@ -8,7 +8,7 @@ import { get, patch, post } from '../lib/api';
 import { count, dateTime, fullDate, listTime, money } from '../lib/format';
 import { useDebounced, useMedia } from '../lib/hooks';
 import type { ConversationDetails, Order, OrderStatus } from '../lib/types';
-import { Button, CheckBox, Dialog, Empty, Field, IconButton, Input, Loading, Pill, Problem, Segmented, ask, copy, toast, toastError, useAction } from '../ui/kit';
+import { Button, CheckBox, Dialog, Empty, Field, IconButton, Input, Pending, Pill, Segmented, ask, copy, toast, toastError, useAction } from '../ui/kit';
 import { CreateOrder, Thumb } from './chats/selling';
 import { useLeftCarts, useMe, useOrder, useOrders } from './data';
 import { LeftCarts } from './LeftCarts';
@@ -33,9 +33,10 @@ export default function OrdersPage({ id }: { id: string | null }) {
   const [chatId, setChatId] = useState('');
   const search = useDebounced(q.trim());
   // A search looks through every order, whatever is chosen above.
-  const { data, error, refetch, isPending } = useOrders({ status: search || ['all', 'carts'].includes(status) ? '' : status, q: search, limit });
+  const orders = useOrders({ status: search || ['all', 'carts'].includes(status) ? '' : status, q: search, limit });
+  const { data } = orders;
   const { data: carts } = useLeftCarts();
-  const { data: chat } = useQuery({ queryKey: ['conversation', chatId], queryFn: () => get<ConversationDetails>(`/conversations/${chatId}`), enabled: Boolean(chatId) });
+  const chat = useQuery({ queryKey: ['conversation', chatId], queryFn: () => get<ConversationDetails>(`/conversations/${chatId}`), enabled: Boolean(chatId) });
   const counts = data?.counts ?? {};
   const small = useMedia('(max-width: 760px)');
 
@@ -49,7 +50,7 @@ export default function OrdersPage({ id }: { id: string | null }) {
         <div className="tools">
           <div className="search">
             <Search aria-hidden />
-            <input type="search" value={q} onChange={(event) => setQ(event.target.value)} placeholder="Order number, name or phone" aria-label="Search orders" />
+            <input type="search" value={q} onChange={(event) => (setQ(event.target.value), setLimit(PAGE))} placeholder="Order number, name or phone" aria-label="Search orders" />
             {q && <button type="button" onClick={() => setQ('')} aria-label="Clear search"><X aria-hidden /></button>}
           </div>
           {!search && (
@@ -68,10 +69,10 @@ export default function OrdersPage({ id }: { id: string | null }) {
             />
           )}
         </div>
-        {status === 'carts' && !search ? <LeftCarts /> : isPending ? <Loading /> : error && !data ? <Problem error={error} retry={() => void refetch()} /> : data!.orders.length ? (
+        {status === 'carts' && !search ? <LeftCarts /> : !data ? <Pending of={orders} /> : data.orders.length ? (
           <>
             <ul className="list">
-              {data!.orders.map((order) => (
+              {data.orders.map((order) => (
                 <li key={order.id}>
                   <Link href={`/orders/${order.id}`} className="list-row order-row">
                     <span><strong>{order.label}</strong><small>{listTime(order.createdAt)}</small></span>
@@ -82,7 +83,7 @@ export default function OrdersPage({ id }: { id: string | null }) {
                 </li>
               ))}
             </ul>
-            {data!.total > data!.orders.length && <div className="more-row"><Button onClick={() => setLimit(limit + PAGE)}>Show more ({count(data!.total - data!.orders.length)} left)</Button></div>}
+            {data.total > data.orders.length && <div className="more-row"><Button onClick={() => setLimit(limit + PAGE)}>Show more ({count(data.total - data.orders.length)} left)</Button></div>}
           </>
         ) : (
           <Empty icon={ShoppingBag} title={search ? 'No orders found' : status === 'todo' ? 'Nothing to pack or send' : 'No orders here yet'}>
@@ -92,7 +93,7 @@ export default function OrdersPage({ id }: { id: string | null }) {
       </div>
       {id && <OrderDetails id={id} onClose={() => go('/orders')} />}
       {adding && <PickCustomer title="Who is the order for?" action="New order for" onClose={() => setAdding(false)} onPick={(chat) => (setAdding(false), setChatId(chat.id))} />}
-      {chat && chatId && <CreateOrder chat={chat} onClose={() => setChatId('')} onDone={(order) => go(`/orders/${order.id}`)} />}
+      {chatId && (chat.data ? <CreateOrder chat={chat.data} onClose={() => setChatId('')} onDone={(order) => go(`/orders/${order.id}`)} /> : <Dialog title="New order" onClose={() => setChatId('')}><Pending of={chat} /></Dialog>)}
     </div>
   );
 }
@@ -106,7 +107,8 @@ const NEXT: Partial<Record<OrderStatus, { to: OrderStatus; label: string; icon: 
 const DONE: Partial<Record<OrderStatus, string>> = { packed: 'Marked as packed', shipped: 'Marked as sent', delivered: 'Marked as delivered', cancelled: 'Order cancelled' };
 
 function OrderDetails({ id, onClose }: { id: string; onClose: () => void }) {
-  const { data: order, error } = useOrder(id);
+  const found = useOrder(id);
+  const { data: order } = found;
   const { owner, connected, store } = useMe();
   const [wantsTelling, setTell] = useState(true);
   const [sending, setSending] = useState(false);
@@ -122,8 +124,7 @@ function OrderDetails({ id, onClose }: { id: string; onClose: () => void }) {
   const move = (status: OrderStatus, more?: Record<string, unknown>) => change('status', status, DONE[status]!, { status, ...more });
   const markPaid = () => change('paid', 'paid', 'Marked as paid');
   const run = (path: string, done: string) => post(`/orders/${id}/${path}`).then(() => toast(done), toastError);
-  if (error && !order) return <Dialog title="Order" size="side" onClose={onClose}><Problem error={error} /></Dialog>;
-  if (!order) return <Dialog title="Order" size="side" onClose={onClose}><Loading /></Dialog>;
+  if (!order) return <Dialog title="Order" size="side" onClose={onClose}><Pending of={found} /></Dialog>;
 
   const next = NEXT[order.status];
   const open = !['delivered', 'cancelled'].includes(order.status);

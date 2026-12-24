@@ -5,7 +5,7 @@ import { get, mediaUrl, post } from '../../lib/api';
 import { firstName, money, plural } from '../../lib/format';
 import { useDebounced } from '../../lib/hooks';
 import type { Order, Product, Quote } from '../../lib/types';
-import { Button, CheckBox, Dialog, Empty, Field, IconButton, Input, Loading, Select, TextArea, cx, toast, useAction } from '../../ui/kit';
+import { Button, CheckBox, Dialog, Empty, Field, IconButton, Input, Pending, Select, TextArea, cx, toast, useAction } from '../../ui/kit';
 import { useMe, useProducts, useSettings } from '../data';
 import type { PanelProps } from './attach';
 
@@ -18,8 +18,8 @@ export function Thumb({ id, size = 44 }: { id: string | null; size?: number }) {
 /** What can be offered to this customer. The sample products are only there to practise with. */
 function useOffered({ contact }: PanelProps['chat'], q: string) {
   const { practising } = useMe();
-  const { data } = useProducts(useDebounced(q.trim()));
-  return data?.filter((p) => p.active && (!p.practice || practising || contact.practice));
+  const query = useProducts(useDebounced(q.trim()));
+  return { query, list: query.data?.filter((p) => p.active && (!p.practice || practising || contact.practice)) };
 }
 
 // ---- Product cards
@@ -30,7 +30,7 @@ export function SendProducts({ chat, onClose }: PanelProps) {
   const [q, setQ] = useState('');
   const [chosen, setChosen] = useState<string[]>([]);
   const [native, setNative] = useState(false);
-  const list = useOffered(chat, q);
+  const { query, list } = useOffered(chat, q);
   const toggle = (id: string) => setChosen(chosen.includes(id) ? chosen.filter((c) => c !== id) : chosen.length < 10 ? [...chosen, id] : (toast('Send up to 10 products at a time.', 'bad'), chosen));
   const [send, busy] = useAction(async () => {
     await post(`/conversations/${chat.id}/products`, { ids: chosen, native });
@@ -45,7 +45,7 @@ export function SendProducts({ chat, onClose }: PanelProps) {
       <p className="hint">{firstName(chat.contact.name)} gets a card with a photo, the price and a “Buy now” button. The order is taken in the chat.</p>
       <Input type="search" value={q} onChange={(event) => setQ(event.target.value)} placeholder="Search products" aria-label="Search products" autoFocus />
       <div className="picker">
-        {!list ? <Loading /> : list.map((p) => (
+        {!list ? <Pending of={query} /> : list.map((p) => (
           <button key={p.id} type="button" className={cx('pick-row', chosen.includes(p.id) && 'on')} aria-pressed={chosen.includes(p.id)} onClick={() => toggle(p.id)}>
             <Thumb id={p.image} /><span><strong>{p.name}</strong><small>{priceLine(p, currency)}</small></span><i aria-hidden><Check /></i>
           </button>
@@ -67,10 +67,10 @@ export function CreateOrder({ chat, onClose, onDone }: PanelProps & { onDone?: (
   const [q, setQ] = useState('');
   const [items, setItems] = useState<Wanted[]>([]);
   const [form, setForm] = useState({ address: contact.address, note: '', coupon: '', paymentMethod: '' });
-  const offered = useOffered(chat, q);
+  const { query, list } = useOffered(chat, q);
   const { data: shop } = useQuery({ queryKey: ['shop-info'], queryFn: () => get<{ payments: { id: string; label: string; hint: string }[] }>('/shop') });
   const coupon = useDebounced(form.coupon.trim(), 400);
-  const { data: quote } = useQuery({
+  const { data: quote, error: problem } = useQuery({
     queryKey: ['quote', items, coupon],
     queryFn: () => post<Quote>('/orders/quote', { items, coupon, contactId: contact.id }),
     enabled: items.length > 0,
@@ -91,7 +91,7 @@ export function CreateOrder({ chat, onClose, onDone }: PanelProps & { onDone?: (
     onDone?.(order);
     onClose();
   });
-  const list = offered?.filter((p) => p.stock !== 0) ?? [];
+  const inStock = list?.filter((p) => p.stock !== 0) ?? [];
   return (
     <Dialog
       title={`New order for ${contact.name}`}
@@ -103,8 +103,9 @@ export function CreateOrder({ chat, onClose, onDone }: PanelProps & { onDone?: (
       <div className="order-form">
         <div>
           <Input type="search" value={q} onChange={(event) => setQ(event.target.value)} placeholder="Search products" aria-label="Search products" autoFocus />
+          {!list ? <Pending of={query} /> : !inStock.length && <Empty icon={ShoppingBag} title="No products found" />}
           <ul className="picker">
-            {list.map((p) => (
+            {inStock.map((p) => (
               <li key={p.id} className="pick-row">
                 <Thumb id={p.image} />
                 <span><strong>{p.name}</strong><small>{priceLine(p, currency)}</small></span>
@@ -138,7 +139,7 @@ export function CreateOrder({ chat, onClose, onDone }: PanelProps & { onDone?: (
               <div className="sum"><span>Total</span><b>{money(quote.total, currency)}</b></div>
               {[...quote.problems, quote.couponProblem].filter(Boolean).map((problem) => <p key={problem} className="hint over">{problem}</p>)}
             </div>
-          ) : <p className="hint">Add products to see the total.</p>}
+          ) : problem && items.length > 0 ? <p className="hint over">{problem.message}</p> : <p className="hint">Add products to see the total.</p>}
           <Field label="Deliver to"><TextArea rows={3} value={form.address} onChange={(event) => setForm({ ...form, address: event.target.value })} placeholder="Name, street, city, postcode" /></Field>
           <div className="row">
             <Field label="Payment" hint={shop?.payments.find((p) => p.id === method)?.hint}>

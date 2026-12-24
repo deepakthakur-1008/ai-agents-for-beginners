@@ -8,6 +8,8 @@ type Section = 'store' | 'payments' | 'hours' | 'calls' | 'costs';
 
 // Changes that are not saved yet stay when someone looks at another page and comes back.
 const drafts = new Map<Section, object>();
+// They may hold the keys of a payment company, which are nothing for the next person at this computer.
+window.addEventListener('signed-out', () => drafts.clear());
 
 /** One part of the settings to edit. Only what was changed is sent. */
 export function useSection<K extends Section>(section: K) {

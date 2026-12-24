@@ -9,7 +9,7 @@ import { api, get, mediaUrl, patch, post, remove } from '../../lib/api';
 import { duration } from '../../lib/format';
 import { useMedia, useNow, useStored } from '../../lib/hooks';
 import type { Conversation, ConversationDetails, Message } from '../../lib/types';
-import { Avatar, Button, Dialog, IconButton, Loading, Menu, Problem, ask, toast, toastError, useModal } from '../../ui/kit';
+import { Avatar, Button, Dialog, IconButton, Menu, Pending, ask, toast, toastError, useModal } from '../../ui/kit';
 import { callCustomer } from '../calls';
 import { useConversation, useMe, useThread, type ThreadData } from '../data';
 import { Composer } from './Composer';
@@ -29,23 +29,32 @@ export function ChatView({ id, crowded, jumpTo, onJumped }: { id: string; crowde
   const [photo, setPhoto] = useState<Message | null>(null);
   const [firstNew, setFirstNew] = useState<{ id: string; count: number } | null>(null);
   const list = useRef<ThreadHandle>(null);
+  const loading = useRef<Promise<boolean> | null>(null);
   const { team, user } = useMe();
   const data = chat.data;
   const messages = thread.data?.messages ?? [];
 
-  const loadOlder = async () => {
+  const fetchOlder = async () => {
     const first = client.getQueryData<ThreadData>(['messages', id])?.messages[0];
-    if (!first) return;
-    const older = await get<ThreadData>(`/conversations/${id}/messages?before=${first.id}`).catch(() => null);
-    if (older) client.setQueryData<ThreadData>(['messages', id], (t) => t && { messages: [...older.messages, ...t.messages], more: older.more });
+    if (!first) return false;
+    try {
+      const older = await get<ThreadData>(`/conversations/${id}/messages?before=${first.id}`);
+      client.setQueryData<ThreadData>(['messages', id], (t) => t && { messages: [...older.messages, ...t.messages], more: older.more });
+      return true;
+    } catch (error) {
+      toastError(error);
+      return false;
+    }
   };
+  /** Scrolling and looking for a message may both ask at the same time. The same messages are only added once. */
+  const loadOlder = () => (loading.current ??= fetchOlder().finally(() => (loading.current = null)));
 
   /** Scrolls to a message, loading older ones until it is found. */
   const show = async (target: string) => {
     for (let page = 0; page < 40; page++) {
       if (list.current?.show(target)) return;
       if (!client.getQueryData<ThreadData>(['messages', id])?.more) break;
-      await loadOlder();
+      if (!(await loadOlder())) return;
       await new Promise((done) => setTimeout(done, 60));
     }
     toast('That message is no longer in this chat.', 'bad');
@@ -76,11 +85,10 @@ export function ChatView({ id, crowded, jumpTo, onJumped }: { id: string; crowde
   const back = () => (history.state?.list ? history.back() : go('/chats', { replace: true }));
   const arrow = <IconButton label="Back to chats" icon={ArrowLeft} className="back" onClick={back} />;
   if (!data || !thread.data) {
-    const error = data ? thread.error : chat.error;
     return (
       <section className="chat" aria-label="Chat">
         <header className="chat-head">{arrow}</header>
-        {error ? <Problem error={error} retry={() => (void chat.refetch(), void thread.refetch())} /> : <Loading />}
+        <Pending of={[chat, thread]} />
       </section>
     );
   }
@@ -103,9 +111,13 @@ export function ChatView({ id, crowded, jumpTo, onJumped }: { id: string; crowde
     if (yes) await post(`/contacts/${contact.id}/block`, { blocked: !contact.blocked }).then(() => toast(contact.blocked ? 'Unblocked' : 'Blocked'), toastError);
   };
   const clear = async () => {
-    if (await ask({ title: 'Delete this chat?', text: 'The messages are deleted from this app only. The customer keeps their copy.', action: 'Delete chat', danger: true })) {
-      await remove(`/conversations/${id}`).then(back, toastError);
+    if (!(await ask({ title: 'Delete this chat?', text: 'The messages are deleted from this app only. The customer keeps their copy.', action: 'Delete chat', danger: true }))) return;
+    try {
+      await remove(`/conversations/${id}`);
+      back();
       client.removeQueries({ queryKey: ['messages', id] });
+    } catch (error) {
+      toastError(error);
     }
   };
 

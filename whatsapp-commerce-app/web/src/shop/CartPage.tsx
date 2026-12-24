@@ -1,9 +1,9 @@
 import { MessageCircle, ShoppingCart } from 'lucide-react';
 import { useEffect } from 'react';
 import { Link, useLocation, useSearchParams } from 'wouter';
-import { get } from '../lib/api';
+import { ApiError, get } from '../lib/api';
 import { money } from '../lib/format';
-import { Button, Empty, Loading, Problem, useAction, toastError } from '../ui/kit';
+import { Button, Empty, Loading, Pending, toastError, useAction } from '../ui/kit';
 import { saveCart, useCart, useQuote, useShop, type Item } from './data';
 import { CartLines, CouponBox, Notes, Sums, openChat, useTitle } from './parts';
 
@@ -14,7 +14,8 @@ export function SavedCart({ code }: { code: string }) {
   const [params] = useSearchParams();
   useEffect(() => {
     get<{ code: string; coupon: string | null; items: Item[] }>(`/shop/cart/${encodeURIComponent(code)}`)
-      .then(({ items, coupon, ...saved }) => update({ code: saved.code, items, coupon: params.get('code')?.toUpperCase() ?? coupon ?? '' }), () => toastError(new Error('That cart is no longer saved. You may have ordered it already.')))
+      .then(({ items, coupon, ...saved }) => update({ code: saved.code, items, coupon: params.get('code')?.toUpperCase() ?? coupon ?? '' }))
+      .catch((error) => toastError(error instanceof ApiError && error.status === 404 ? new Error('That cart is no longer saved. You may have ordered it already.') : error))
       .finally(() => go('/cart', { replace: true }));
   }, [code]);
   return <Loading label="Getting your cart" />;
@@ -22,7 +23,7 @@ export function SavedCart({ code }: { code: string }) {
 
 export function CartPage() {
   const shop = useShop();
-  const { quote, notes, error, refetch, cart } = useQuote();
+  const { quote, query, notes, cart } = useQuote();
   useTitle('Cart');
   const [toChat, opening] = useAction(async () => {
     const { chat } = await saveCart(cart);
@@ -36,7 +37,7 @@ export function CartPage() {
       </div>
     );
   }
-  if (!quote) return error ? <div className="in"><Problem error={error} retry={() => void refetch()} /></div> : <Loading />;
+  if (!quote) return <div className="in"><Pending of={query} /></div>;
   const missing = shop.freeShippingOver && quote.shipping ? shop.freeShippingOver - quote.subtotal : 0;
   return (
     <div className="in">

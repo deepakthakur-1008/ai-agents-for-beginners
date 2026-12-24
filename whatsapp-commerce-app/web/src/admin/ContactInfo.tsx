@@ -1,6 +1,6 @@
 import { useQuery } from '@tanstack/react-query';
 import { Pencil, Plus, Tag } from 'lucide-react';
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { Link } from 'wouter';
 import { get, patch, post } from '../lib/api';
 import { dateOf, money, plural } from '../lib/format';
@@ -90,14 +90,23 @@ function EditContact({ contact, onDone }: { contact: Contact; onDone: () => void
 function Labels({ contact }: { contact: Contact }) {
   const { data: all = [] } = useLabels();
   const [name, setName] = useState('');
-  const own = contact.labels.map((l) => l.id);
-  const set = (labels: string[]) => patch(`/contacts/${contact.id}`, { labels });
-  const add = async () => {
+  // What was clicked counts at once, so that the next click builds on it.
+  const [wanted, setWanted] = useState<string[] | null>(null);
+  useEffect(() => setWanted(null), [contact.labels]);
+  const own = wanted ?? contact.labels.map((l) => l.id);
+  const set = (labels: string[]) => {
+    setWanted(labels);
+    return patch(`/contacts/${contact.id}`, { labels }).catch((error) => {
+      setWanted(null);
+      toastError(error);
+    });
+  };
+  const [add, adding] = useAction(async () => {
     if (!name.trim()) return;
     const label = await post<Label>('/labels', { name });
     setName('');
-    await set([...own, label.id]);
-  };
+    await set([...own.filter((id) => id !== label.id), label.id]);
+  });
   return (
     <section>
       <h3>Labels
@@ -106,11 +115,11 @@ function Labels({ contact }: { contact: Contact }) {
             <div className="label-menu">
               {all.map((l) => {
                 const on = own.includes(l.id);
-                return <button key={l.id} type="button" aria-pressed={on} className={cx(on && 'on')} onClick={() => set(on ? own.filter((id) => id !== l.id) : [...own, l.id]).catch(toastError)}><LabelTag {...l} /></button>;
+                return <button key={l.id} type="button" aria-pressed={on} className={cx(on && 'on')} onClick={() => void set(on ? own.filter((id) => id !== l.id) : [...own, l.id])}><LabelTag {...l} /></button>;
               })}
-              <form onSubmit={(event) => { event.preventDefault(); add().catch(toastError); }}>
+              <form onSubmit={(event) => { event.preventDefault(); void add(); }}>
                 <Input value={name} onChange={(event) => setName(event.target.value)} placeholder="New label" aria-label="New label" maxLength={30} />
-                <IconButton label="Add label" icon={Plus} type="submit" />
+                <IconButton label="Add label" icon={Plus} type="submit" disabled={adding} />
               </form>
             </div>
           )}

@@ -2,8 +2,8 @@ import { Copy, Pencil, RefreshCw, UserPlus } from 'lucide-react';
 import { useState } from 'react';
 import { patch, post } from '../../lib/api';
 import type { Person } from '../../lib/types';
-import { Avatar, Button, Dialog, Field, IconButton, Input, Loading, Pill, Segmented, copy, toast, useAction } from '../../ui/kit';
-import { useMe, useTeam } from '../data';
+import { Avatar, Button, Dialog, Field, IconButton, Input, Pending, Pill, Segmented, copy, toast, useAction } from '../../ui/kit';
+import { useMe, useSettings, useTeam } from '../data';
 import { Panel } from './section';
 
 const ROLES = [{ value: 'agent' as const, label: 'Team member' }, { value: 'owner' as const, label: 'Owner' }];
@@ -17,9 +17,10 @@ function easyPassword() {
 
 export function TeamSettings() {
   const { user } = useMe();
-  const { data } = useTeam();
+  const team = useTeam();
+  const { data } = team;
   const [open, setOpen] = useState<Person | 'new' | null>(null);
-  if (!data) return <Loading />;
+  if (!data) return <Pending of={team} />;
   return (
     <>
       <Panel title="People who can sign in" text="Everyone works in the same inbox. Chats can be given to one person." action={<Button small kind="primary" icon={UserPlus} onClick={() => setOpen('new')}>Add someone</Button>}>
@@ -41,6 +42,7 @@ export function TeamSettings() {
 
 function EditPerson({ person, onClose }: { person: Person | null; onClose: () => void }) {
   const { user } = useMe();
+  const { data: settings } = useSettings();
   const [form, setForm] = useState({ name: person?.name ?? '', email: person?.email ?? '', role: person?.role ?? ('agent' as const), password: person ? '' : easyPassword() });
   const [added, setAdded] = useState(false);
   const [save, busy] = useAction(async () => {
@@ -58,7 +60,7 @@ function EditPerson({ person, onClose }: { person: Person | null; onClose: () =>
   }, person?.active ? 'They are signed out and cannot sign in' : 'They can sign in again');
   if (added) {
     // The password cannot be looked up later, so it stays on screen until it has been passed on.
-    const details = `${location.origin}/admin\nEmail: ${form.email}\nPassword: ${form.password}`;
+    const details = `${settings?.publicUrl ?? location.origin}/admin\nEmail: ${form.email}\nPassword: ${form.password}`;
     return (
       <Dialog title={`${form.name} can sign in now`} onClose={onClose} footer={<><Button icon={Copy} onClick={() => copy(details)}>Copy</Button><Button kind="primary" onClick={onClose}>Done</Button></>}>
         <div className="form">

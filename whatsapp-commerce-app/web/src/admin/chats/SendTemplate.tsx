@@ -7,9 +7,9 @@ import { firstName, money } from '../../lib/format';
 import { useDebounced } from '../../lib/hooks';
 import { uploadFile } from '../../lib/media';
 import type { Message, Order, Template } from '../../lib/types';
-import { Button, Dialog, Empty, Field, Input, Loading, Select, cx, toast, toastError, useAction } from '../../ui/kit';
+import { Button, Dialog, Empty, Field, Input, Pending, Select, cx, toast, toastError, useAction } from '../../ui/kit';
 import { useContact } from '../ContactInfo';
-import { useCoupons, useMe, useTemplates } from '../data';
+import { useMe, useTemplates, useWorkingCoupons } from '../data';
 import type { PanelProps } from './attach';
 import { Preview } from './SendInteractive';
 
@@ -41,7 +41,7 @@ export function HeaderPhoto({ template: { header }, photo, onPhoto }: { template
   );
 }
 
-const about = (t: Template, what: string) => t.variables.some((v) => v.name === what);
+const speaksOf = (t: Template, what: string) => t.variables.some((v) => v.name === what);
 
 /** Everything a template may want to know about an order, so nobody has to copy numbers. */
 const fromOrder = (order: Order | undefined): Record<string, string> => (order ? {
@@ -53,19 +53,21 @@ const fromOrder = (order: Order | undefined): Record<string, string> => (order ?
 
 export function SendTemplate({ chat, onClose }: PanelProps) {
   const { contact } = chat;
-  const { data: templates } = useTemplates();
-  const { data: details } = useContact(contact.id);
+  const all = useTemplates();
+  const about = useContact(contact.id);
+  const { data: templates } = all;
+  const { data: details } = about;
   const [id, setId] = useState('');
   const orders = details?.recentOrders ?? [];
   // Reminders of a cart are sent from the list of carts left behind, where the cart is known.
-  const usable = (templates ?? []).filter((t) => t.status === 'APPROVED' && t.category !== 'AUTHENTICATION' && !about(t, 'items') && (orders.length > 0 || !about(t, 'order')));
+  const usable = (templates ?? []).filter((t) => t.status === 'APPROVED' && t.category !== 'AUTHENTICATION' && !speaksOf(t, 'items') && (orders.length > 0 || !speaksOf(t, 'order')));
   // Offers may only go to people who agreed to them.
   const offered = usable.filter((t) => t.category === 'UTILITY' || contact.marketing);
   const chosen = usable.find((t) => t.id === id);
   if (chosen) return <FillTemplate key={id} template={chosen} chat={chat} orders={orders} onBack={() => setId('')} onClose={onClose} />;
   return (
     <Dialog title="Send a template" onClose={onClose}>
-      {!templates || !details ? <Loading /> : offered.length ? (
+      {!templates || !details ? <Pending of={[all, about]} /> : offered.length ? (
         <ul className="template-list">
           {offered.map((t) => (
             <li key={t.id}><button type="button" onClick={() => setId(t.id)}><strong>{templateTitle(t)}</strong><span>{t.text.replace(/\{\{(\w+)\}\}/g, (_, name) => `[${name.replaceAll('_', ' ')}]`)}</span></button></li>
@@ -82,16 +84,15 @@ export function SendTemplate({ chat, onClose }: PanelProps) {
 function FillTemplate({ template, chat, orders, onBack, onClose }: PanelProps & { template: Template; orders: Order[]; onBack: () => void }) {
   const { contact } = chat;
   const { store } = useMe();
-  const { data: coupons = [] } = useCoupons();
+  const coupons = useWorkingCoupons(contact.practice);
   const [orderId, setOrderId] = useState(orders[0]?.id ?? '');
   const [typed, setTyped] = useState<Record<string, string>>({});
   const [photo, setPhoto] = useState('');
   const known: Record<string, string | undefined> = {
     name: firstName(contact.name).replace(/^[+\d@].*/, 'there'),
     store: store.name,
-    // Real customers cannot use an offer that only exists for practising.
-    code: coupons.find((c) => c.active && (contact.practice || !c.practice))?.code,
-    ...(about(template, 'order') && fromOrder(orders.find((o) => o.id === orderId))),
+    code: coupons[0]?.code,
+    ...(speaksOf(template, 'order') && fromOrder(orders.find((o) => o.id === orderId))),
   };
   const values = Object.fromEntries(template.variables.map((v) => [v.key, typed[v.key] ?? known[v.name] ?? '']));
   const settled = JSON.parse(useDebounced(JSON.stringify(values), 300)) as typeof values;
@@ -116,7 +117,7 @@ function FillTemplate({ template, chat, orders, onBack, onClose }: PanelProps & 
       <div className={cx((asked.length > 0 || template.header) && 'with-preview')}>
         <div className="form">
           <HeaderPhoto template={template} photo={photo} onPhoto={setPhoto} />
-          {about(template, 'order') && (
+          {speaksOf(template, 'order') && (
             <Field label="Which order is it about?">
               <Select value={orderId} onChange={(event) => { setOrderId(event.target.value); setTyped({}); }}>
                 {orders.map((o) => <option key={o.id} value={o.id}>{o.label}, {money(o.total, o.currency)}</option>)}

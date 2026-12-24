@@ -3,6 +3,8 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { brandStyle, textOn } from '../core/lib/color.js';
 import { currencyDigits, formatMoney } from '../core/lib/money.js';
+import { isShortened, normalizePhone } from '../core/lib/places.js';
+import { decodeText } from '../core/lib/util.js';
 
 // These files are TypeScript, which older versions of Node 22 cannot read directly.
 const skip = !process.features.typescript && 'needs Node 22.18 or newer';
@@ -41,6 +43,15 @@ test('contacts are read from Excel, Google Sheets and Google Contacts', { skip }
   assert.deepEqual(read('+919876543210\n+447700900123\n').map((row) => row[1]), ['+919876543210', '+447700900123'], 'a list of numbers without headings');
   assert.deepEqual(read('Asha,+919876543210\n'), [['Asha', '+919876543210', '', '']]);
   assert.deepEqual(read(''), []);
+  // Excel on Windows does not save as UTF-8 unless it is told to.
+  const old = Uint8Array.from('Name;Phone\nJos\u00e9 \u0080;+34612345678\n', (char) => char.charCodeAt(0));
+  assert.deepEqual(read(decodeText(old)), [['José €', '+34612345678', '', '']]);
+});
+
+test('numbers that Excel shortened are noticed, not turned into someone else’s', () => {
+  assert.deepEqual(['9.19877E+11', '9,19877E+11', '4E+11', '+91 98765 43210', '9876543210', ''].map(isShortened), [true, true, true, false, false, false]);
+  assert.equal(normalizePhone('4.91513E+11', 'DE'), null);
+  assert.equal(normalizePhone('0151 23456789', 'DE'), '4915123456789');
 });
 
 test('text stays readable on any colour an owner picks', () => {

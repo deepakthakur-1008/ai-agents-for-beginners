@@ -24,8 +24,6 @@ img.phone-shop { object-fit: cover; }
 .phone-write .input { flex: 1; border-radius: 22px; padding-inline: 16px; }
 .icon-btn.send { background: var(--primary); color: var(--on-primary); border-radius: 50%; }
 .icon-btn.send:hover:not(:disabled) { background: var(--primary-hover); color: var(--on-primary); }
-.recording { flex: 1; display: flex; align-items: center; gap: 9px; font-weight: 600; }
-.recording i { width: 10px; height: 10px; border-radius: 50%; background: var(--danger); animation: typing 1.2s infinite; }
 
 .sheet-back { position: absolute; inset: 0; z-index: 5; display: flex; align-items: flex-end; background: rgb(8 24 18 / 45%); }
 .sheet { width: 100%; max-height: 82%; display: flex; flex-direction: column; border-radius: 16px 16px 0 0; background: var(--panel); animation: rise 0.18s ease-out; }

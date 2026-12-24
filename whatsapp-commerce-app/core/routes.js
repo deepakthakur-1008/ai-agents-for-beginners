@@ -1,6 +1,7 @@
 import { COUNTRIES, formatPhone, normalizePhone } from './lib/places.js';
 import { createRouter } from './lib/router.js';
 import { clean, fail, newId, notFound, oneLine } from './lib/util.js';
+import { sameText } from './services/payments.js';
 import { clearPractice, forgetSampleTexts, loadSample, preparePractice, sampleTexts } from './sample.js';
 import { STARTER_REPLIES, STARTER_RULES } from './starters.js';
 
@@ -68,8 +69,18 @@ export function createRoutes(core) {
       upi: payments.upi(fresh),
       canPay: payments.canPay(fresh),
       canPretend: payments.canPretend(fresh),
+      tellsPaid: orders.tells(fresh).includes('paid'),
       chat: chatLink(`Hi, I have a question about order #${fresh.number}`),
     };
+  };
+
+  let wrongCodes = 0;
+  /** Only someone who can see where the app was started knows the setup code. Nobody gets to guess it. */
+  const checkSetupCode = (given) => {
+    if (wrongCodes >= 30) fail('Too many wrong setup codes. Start the app again, and it shows a new one.', { status: 429 });
+    if (core.setupCode && sameText(oneLine(given, 60).toUpperCase(), core.setupCode.toUpperCase())) return;
+    wrongCodes++;
+    fail('That setup code is not right. It is shown where the app was started.', { status: 403 });
   };
 
   const session = (user, local = false) => ({
@@ -150,8 +161,13 @@ export function createRoutes(core) {
     ['GET', '/session', 'public', ({ user, local }) => session(user, local)],
     // On the computer the app runs on, no code is needed. Anywhere else, only someone who can see its log may claim it.
     ['POST', '/owner', 'public', async ({ body, local }) => {
-      if (core.setupCode && !local && String(body.setupCode ?? '').trim() !== core.setupCode) fail('That setup code is not right. It is shown where the app was started.', { status: 403 });
+      if (core.setupCode && !local) checkSetupCode(body.setupCode);
       const owner = await users.createOwner(body);
+      return { ...session(owner), start: await users.startSession(owner.id) };
+    }, [10, 15]],
+    ['POST', '/owner/password', 'public', async ({ body }) => {
+      checkSetupCode(body.setupCode);
+      const owner = await users.resetOwner(body);
       return { ...session(owner), start: await users.startSession(owner.id) };
     }, [10, 15]],
     ['POST', '/login', 'public', async ({ body }) => {

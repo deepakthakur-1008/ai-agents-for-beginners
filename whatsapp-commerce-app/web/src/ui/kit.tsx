@@ -308,8 +308,12 @@ const setQuestion = (next: Question | null) => {
   questionListeners.forEach((tell) => tell());
 };
 
-/** Asks "are you sure?" and waits for the answer. */
-export const ask = (options: Omit<Question, 'answer'>) => new Promise<boolean>((answer) => setQuestion({ ...options, answer }));
+/** Asks "are you sure?" and waits for the answer. A question that was still open counts as answered with no. */
+export const ask = (options: Omit<Question, 'answer'>) =>
+  new Promise<boolean>((answer) => {
+    question?.answer(false);
+    setQuestion({ ...options, answer });
+  });
 
 export function Questions() {
   const open = useSyncExternalStore((tell) => (questionListeners.add(tell), () => void questionListeners.delete(tell)), () => question);
@@ -485,6 +489,14 @@ export function Problem({ error, retry }: { error: unknown; retry?: () => void }
       {retry && <Button onClick={retry}>Try again</Button>}
     </div>
   );
+}
+
+interface Query { data: unknown; error: unknown; isFetching: boolean; refetch: () => unknown }
+
+/** For as long as something is missing: says that it is on its way, or why it did not come. */
+export function Pending({ of, label }: { of: Query | Query[]; label?: string }) {
+  const failed = [of].flat().filter((query) => !query.data && !query.isFetching && query.error);
+  return failed.length ? <Problem error={failed[0]!.error} retry={() => failed.forEach((query) => void query.refetch())} /> : <Loading label={label} />;
 }
 
 export async function copy(text: string, what = 'Copied') {

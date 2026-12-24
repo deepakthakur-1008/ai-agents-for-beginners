@@ -2,7 +2,7 @@ import { Search, ShoppingBag, X } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
 import { Link, useSearchParams } from 'wouter';
 import { money, plural } from '../lib/format';
-import { Button, Empty, Loading, Problem, Segmented, Select, cx } from '../ui/kit';
+import { Button, Empty, Pending, Segmented, Select, cx } from '../ui/kit';
 import { useProducts, useShop, type ShopProduct } from './data';
 import { Perks, Photo, ProductCard } from './parts';
 
@@ -12,7 +12,8 @@ const SORTS: Record<string, (a: ShopProduct, b: ShopProduct) => number> = { low:
 
 export function HomePage() {
   const { categories, name } = useShop();
-  const { data: all, error, refetch } = useProducts();
+  const products = useProducts();
+  const { data: all } = products;
   const [params, setParams] = useSearchParams();
   const [limit, setLimit] = useState(PAGE);
   const shelf = useRef<HTMLElement>(null);
@@ -59,7 +60,7 @@ export function HomePage() {
           )}
         </div>
         {categories.length > 1 && <Segmented label="Category" value={category} onChange={(value) => change('category', value)} options={[{ value: '', label: 'All' }, ...categories.map((c) => ({ value: c.name, label: c.name }))]} />}
-        {error && !all ? <Problem error={error} retry={() => void refetch()} /> : !all ? <Loading /> : found.length ? (
+        {!all ? <Pending of={products} /> : found.length ? (
           <>
             {q && <p className="muted" role="status">{plural(found.length, 'product')}</p>}
             <ul className="cards">{found.slice(0, limit).map((p, index) => <ProductCard key={p.id} product={p} first={index < 4} />)}</ul>

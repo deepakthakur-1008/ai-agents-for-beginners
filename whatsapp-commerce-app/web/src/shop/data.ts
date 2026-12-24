@@ -49,6 +49,8 @@ export interface ShopOrderPage extends ShopOrder {
   upi: { vpa: string; amount: string; link: string } | null;
   canPay: boolean;
   canPretend: boolean;
+  /** The shopper gets a message as soon as the payment has arrived. */
+  tellsPaid: boolean;
   chat: string | null;
 }
 
@@ -92,20 +94,21 @@ export function useCart() {
 export function useQuote() {
   const cart = useCart();
   const [notes, setNotes] = useState<string[]>([]);
-  const { data, error, refetch, isPlaceholderData } = useQuery({
+  const query = useQuery({
     queryKey: ['quote', cart.items, cart.coupon],
     queryFn: () => post<Quote>('/shop/quote', { items: cart.items, coupon: cart.coupon || undefined }),
     enabled: cart.items.length > 0,
     placeholderData: keepPreviousData,
     staleTime: 0,
   });
-  const settled = data && !isPlaceholderData;
+  const { data } = query;
+  const settled = data && !query.isPlaceholderData;
   useEffect(() => {
     if (!settled || !data.problems.length) return;
     setNotes(data.problems);
     cart.update({ items: data.lines.map(({ productId, option, quantity }) => ({ productId, option, quantity })) });
   }, [settled, data]);
-  return { quote: cart.items.length ? data : undefined, notes, error, refetch, waiting: !settled, cart };
+  return { quote: cart.items.length ? data : undefined, query, notes, waiting: !settled, cart };
 }
 
 /** Saves the cart at the shop, so it can go on in WhatsApp or be opened on another device. */

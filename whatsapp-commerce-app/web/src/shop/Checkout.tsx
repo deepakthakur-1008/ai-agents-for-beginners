@@ -5,7 +5,7 @@ import { Link, useLocation } from 'wouter';
 import { ApiError, post } from '../lib/api';
 import { money } from '../lib/format';
 import { useDebounced } from '../lib/hooks';
-import { Button, CheckBox, Empty, Field, Input, Loading, Problem, TextArea, useAction } from '../ui/kit';
+import { Button, CheckBox, Empty, Field, Input, Pending, TextArea, useAction } from '../ui/kit';
 import { saveCart, useOwnOrders, usePass, useQuote, useShop } from './data';
 import { CartLines, CouponBox, Notes, Sums, useTitle } from './parts';
 import { VerifyPhone } from './VerifyPhone';
@@ -25,7 +25,7 @@ export function Checkout() {
   const shop = useShop();
   const [, go] = useLocation();
   const client = useQueryClient();
-  const { quote, notes, error, refetch, waiting, cart } = useQuote();
+  const { quote, query, notes, waiting, cart } = useQuote();
   const { add: remember } = useOwnOrders();
   const [pass] = usePass();
   const [form, setForm] = useState(draft);
@@ -80,13 +80,13 @@ export function Checkout() {
       await order(proof);
     } catch (problem) {
       if (problem instanceof ApiError && problem.code === 'verify_phone') return setVerifying(true);
-      if (problem instanceof ApiError && problem.code === 'cart_changed') await refetch();
+      if (problem instanceof ApiError && problem.code === 'cart_changed') await query.refetch();
       throw problem;
     }
   });
 
   if (!cart.count && !placing) return <div className="in"><Notes list={notes} /><Empty page icon={ShoppingCart} title="Your cart is empty" action={<Link className="btn primary" href="/">See what we sell</Link>} /></div>;
-  if (!quote) return error ? <div className="in"><Problem error={error} retry={() => void refetch()} /></div> : <Loading />;
+  if (!quote) return <div className="in"><Pending of={query} /></div>;
   return (
     <div className="in">
       <h1 className="page-title">Checkout</h1>

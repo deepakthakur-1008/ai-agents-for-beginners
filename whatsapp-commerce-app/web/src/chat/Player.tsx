@@ -33,7 +33,7 @@ export function Player({ src, voice, name = voice ? 'voice message' : 'sound' }:
       </button>
       <div className="player-line">
         <input
-          type="range" min={0} max={state.length || 1} step={0.05} value={state.at} aria-label="Position"
+          type="range" min={0} max={state.length || 1} step={0.05} value={state.at} aria-label="Position" aria-valuetext={`${seconds(state.at)} of ${seconds(state.length)}`}
           style={{ '--done': `${state.length ? (state.at / state.length) * 100 : 0}%` } as React.CSSProperties}
           onChange={(event) => {
             audio.current!.currentTime = Number(event.target.value);

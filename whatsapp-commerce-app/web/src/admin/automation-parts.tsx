@@ -2,6 +2,7 @@ import { useQueryClient } from '@tanstack/react-query';
 import type { LucideIcon } from 'lucide-react';
 import { useState, type ReactNode } from 'react';
 import { patch } from '../lib/api';
+import { useLeaving } from '../lib/hooks';
 import type { Settings } from '../lib/types';
 import { Field, Switch, TextArea, toast, toastError } from '../ui/kit';
 import { useMe, type Ai } from './data';
@@ -49,16 +50,21 @@ export function Section({ icon: Icon, title, text, checked, onChange, disabled, 
   );
 }
 
-/** A text that is saved when you leave the box. Unless it is optional, an empty box goes back to what was there. */
+/** A text that is saved when you leave the box. If that fails, what was typed stays. Unless it is optional, an empty box goes back to what was there. */
 export function SavedText({ label, hint, value, max, onSave, disabled, optional, placeholder }: { label: string; hint?: ReactNode; value: string; max: number; onSave: (text: string) => Promise<boolean>; disabled: boolean; optional?: boolean; placeholder?: string }) {
-  const [text, setText] = useState(value);
-  const leave = async () => {
-    if (!text.trim() && !optional) return setText(value);
-    if (text !== value && (await onSave(text))) toast('Saved');
-  };
+  const [draft, setDraft] = useState<string | null>(null);
+  const { watch } = useLeaving(async () => {
+    if (draft === null) return;
+    if (draft !== value && (draft.trim() || optional)) {
+      if (!(await onSave(draft))) return;
+      toast('Saved');
+    }
+    // Whatever was typed while it was being saved stays in the box.
+    setDraft((now) => (now === draft ? null : now));
+  });
   return (
     <Field label={label} hint={hint} optional={optional}>
-      <TextArea value={text} max={max} disabled={disabled} placeholder={placeholder} onChange={(event) => setText(event.target.value)} onBlur={() => void leave()} />
+      <TextArea value={draft ?? value} max={max} disabled={disabled} placeholder={placeholder} onChange={(event) => setDraft(event.target.value)} {...watch} />
     </Field>
   );
 }

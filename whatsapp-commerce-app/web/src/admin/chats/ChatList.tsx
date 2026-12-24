@@ -7,7 +7,7 @@ import { get } from '../../lib/api';
 import { listTime } from '../../lib/format';
 import { useDebounced } from '../../lib/hooks';
 import type { Conversation, Message } from '../../lib/types';
-import { Avatar, Button, Dialog, Empty, IconButton, Loading, Menu, Problem, Segmented, cx } from '../../ui/kit';
+import { Avatar, Button, Dialog, Empty, IconButton, Menu, Pending, Segmented, cx } from '../../ui/kit';
 import { useChatSearch, useConversations, useLabels } from '../data';
 import { useNotify } from '../notify';
 import { PickCustomer } from '../PickCustomer';
@@ -23,7 +23,8 @@ export function ChatList({ openId, away, onJump }: { openId: string | null; away
   const [q, setQ] = useState('');
   const [dialog, setDialog] = useState<'new' | 'starred' | null>(null);
   const { choices } = useNotify();
-  const { data, error, isPending, refetch } = useConversations({ filter, label }, limit);
+  const chats = useConversations({ filter, label }, limit);
+  const { data } = chats;
   const { data: labels = [] } = useLabels();
   const search = useDebounced(q.trim());
 
@@ -75,11 +76,11 @@ export function ChatList({ openId, away, onJump }: { openId: string | null; away
           </div>
           {chosen && <p className="chat-label">Showing {chosen.name} <button type="button" onClick={() => setLabel('')}>Clear</button></p>}
           <div className="chat-rows">
-            {isPending ? <Loading /> : error && !data ? <Problem error={error} retry={() => void refetch()} /> : (
+            {!data ? <Pending of={chats} /> : (
               <>
-                {data!.conversations.map((chat) => <Row key={chat.id} chat={chat} openId={openId} onOpen={() => onJump(null)} />)}
-                {!data!.conversations.length && <Empty icon={MessageCirclePlus} title={NOTHING[filter] ?? 'No chats yet'}>{filter === 'all' && 'When a customer writes to you, the chat appears here.'}</Empty>}
-                {data!.conversations.length === limit && <Button kind="quiet" className="more" onClick={() => setLimit(limit + PAGE)}>Show more</Button>}
+                {data.conversations.map((chat) => <Row key={chat.id} chat={chat} openId={openId} onOpen={() => onJump(null)} />)}
+                {!data.conversations.length && <Empty icon={MessageCirclePlus} title={NOTHING[filter] ?? 'No chats yet'}>{filter === 'all' && 'When a customer writes to you, the chat appears here.'}</Empty>}
+                {data.conversations.length === limit && <Button kind="quiet" className="more" onClick={() => setLimit(limit + PAGE)}>Show more</Button>}
               </>
             )}
           </div>
@@ -126,8 +127,9 @@ function Row({ chat, openId, onOpen }: { chat: Conversation; openId: string | nu
 }
 
 function Results({ q, open, openId }: { q: string; open: (chat: string, message?: string) => void; openId: string | null }) {
-  const { data } = useChatSearch(q);
-  if (!data) return <Loading label="Searching" />;
+  const search = useChatSearch(q);
+  const { data } = search;
+  if (!data) return <Pending of={search} label="Searching" />;
   if (!data.conversations.length && !data.messages.length) return <Empty icon={Search} title="Nothing found">Try a name, a phone number or a word from a message.</Empty>;
   return (
     <div className="chat-rows">
@@ -149,10 +151,11 @@ const MessageRow = ({ message, onOpen }: { message: Message; onOpen: () => void 
 );
 
 function Starred({ onClose, onOpen }: { onClose: () => void; onOpen: (message: Message) => void }) {
-  const { data } = useQuery({ queryKey: ['starred'], queryFn: () => get<Message[]>('/starred'), staleTime: 0 });
+  const starred = useQuery({ queryKey: ['starred'], queryFn: () => get<Message[]>('/starred'), staleTime: 0 });
+  const { data } = starred;
   return (
     <Dialog title="Starred messages" onClose={onClose}>
-      {!data ? <Loading /> : data.length ? data.map((m) => <MessageRow key={m.id} message={m} onOpen={() => onOpen(m)} />) : <Empty icon={Star} title="No starred messages">Open the menu on any message and choose Star to keep it here.</Empty>}
+      {!data ? <Pending of={starred} /> : data.length ? data.map((m) => <MessageRow key={m.id} message={m} onOpen={() => onOpen(m)} />) : <Empty icon={Star} title="No starred messages">Open the menu on any message and choose Star to keep it here.</Empty>}
     </Dialog>
   );
 }

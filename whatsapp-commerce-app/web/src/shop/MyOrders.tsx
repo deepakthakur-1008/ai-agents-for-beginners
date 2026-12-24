@@ -4,7 +4,7 @@ import { useState } from 'react';
 import { Link } from 'wouter';
 import { ApiError, get, post } from '../lib/api';
 import { dateOf, money, plural } from '../lib/format';
-import { Button, Empty, Field, Input, Loading, ask } from '../ui/kit';
+import { Button, Empty, Field, Input, Pending, ask } from '../ui/kit';
 import { useOwnOrders, usePass, useShop, type ShopOrder, type ShopOrderPage } from './data';
 import { Photo, useTitle } from './parts';
 import { VerifyPhone } from './VerifyPhone';
@@ -32,7 +32,8 @@ export function MyOrders() {
       }),
     enabled: Boolean(pass) && canFindOrders,
   });
-  const loading = own.some((query) => query.isLoading) || found.isLoading;
+  // An order that was deleted at the shop is simply left out.
+  const waiting = [...own, found].filter((query) => query.isLoading || (query.error && !(query.error instanceof ApiError && [401, 404].includes(query.error.status))));
   const all = new Map([...own.map((query) => query.data), ...(found.data?.orders ?? [])].filter((order) => order !== undefined).map((order) => [tokenOf(order), order as ShopOrder]));
   const orders = [...all].sort(([, a], [, b]) => b.createdAt - a.createdAt);
   const leave = async () => {
@@ -44,7 +45,7 @@ export function MyOrders() {
     <div className="in narrow">
       <h1 className="page-title">My orders</h1>
       {found.data && <p className="muted">With the orders of {found.data.phone}</p>}
-      {loading && !orders.length ? <Loading /> : orders.length ? (
+      {waiting.length > 0 && !orders.length ? <Pending of={waiting} /> : orders.length ? (
         <ul className="own-orders">
           {orders.map(([token, order]) => (
             <li key={token}>

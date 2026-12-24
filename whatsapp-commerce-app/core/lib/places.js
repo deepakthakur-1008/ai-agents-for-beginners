@@ -56,12 +56,16 @@ export const country = (code) => COUNTRIES.find((c) => c.code === code);
 // Mobile number length without the dial code, for the countries where it is fixed.
 const LOCAL_LENGTH = { IN: 10, US: 10, CA: 10, BR: 11, MX: 10, ES: 9, FR: 9, PK: 10, BD: 10, NP: 10, LK: 9, AE: 9, SA: 9 };
 
+/** Excel turns long numbers into something like 9.19877E+11, and the digits it leaves out are gone. */
+export const isShortened = (text) => /^\d([.,]\d+)?e\+?\d+$/i.test(String(text).trim());
+
 /**
  * Turns what a person typed into the digits WhatsApp expects (dial code first, no plus).
  * Returns null when it cannot be a phone number.
  */
 export function normalizePhone(input, countryCode = 'IN') {
   const text = String(input ?? '').trim();
+  if (isShortened(text)) return null;
   let digits = text.replace(/\D/g, '');
   const place = country(countryCode);
   const international = text.startsWith('+') || digits.startsWith('00');

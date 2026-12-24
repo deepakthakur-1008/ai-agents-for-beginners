@@ -5,7 +5,7 @@ import { Rich } from '../chat/text';
 import { post, put, remove, sendPolicy } from '../lib/api';
 import { count, listTime, money, plural } from '../lib/format';
 import type { Policy, SavedAnswer, Settings } from '../lib/types';
-import { Button, Dialog, Field, IconButton, Input, Loading, Out, Pill, Problem, Segmented, Select, Switch, TextArea, ask, cx, toast, toastError, useAction } from '../ui/kit';
+import { Button, Dialog, Field, IconButton, Input, Out, Pending, Pill, Segmented, Select, Switch, TextArea, ask, cx, toast, toastError, useAction } from '../ui/kit';
 import { openPhone } from './App';
 import { SavedText, Section, useSaver } from './automation-parts';
 import { useAi, useAiCall, useMe, useSettings, type Ai } from './data';
@@ -16,12 +16,12 @@ import './settings/settings.css';
 type Mode = Settings['ai']['mode'];
 
 export function AiReplies() {
-  const { data, error, refetch } = useAi();
+  const ai = useAi();
+  const { data } = ai;
   const { owner } = useMe();
   const call = useAiCall();
   const [check, checking] = useAction(() => call('POST', 'check'), 'The AI works again');
-  if (error && !data) return <Problem error={error} retry={() => void refetch()} />;
-  if (!data) return <Loading />;
+  if (!data) return <Pending of={ai} />;
   return (
     <>
       {data.problem && (

@@ -19,7 +19,7 @@ export function codeService({ db, now, api, settings, secrets, practising, conta
       if (!this.available()) fail('Codes cannot be sent right now. Please contact the shop.', { status: 503 });
       const waId = phoneOf(phone);
       const previous = db.get('SELECT * FROM otps WHERE phone = ?', waId);
-      if (previous && now() - previous.sent_at < 45_000) fail('We just sent a code. Wait a moment before asking for another.', { status: 429 });
+      if (previous && !practising() && now() - previous.sent_at < 45_000) fail('We just sent a code. Wait a moment before asking for another.', { status: 429, code: 'code_sent' });
       if (!practising() && db.get('SELECT count(*) AS n FROM otps WHERE sent_at > ?', now() - HOUR).n >= UNUSED_PER_HOUR) {
         alerts.raise('codes', 'warning', `More than ${UNUSED_PER_HOUR} login codes were asked for within an hour and never entered. Someone may be misusing your website, so no more are sent for a while.`);
         fail('Codes cannot be sent right now. Please try again in an hour, or contact the shop.', { status: 503 });

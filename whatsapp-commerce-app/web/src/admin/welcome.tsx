@@ -34,32 +34,39 @@ function Welcome({ title, text, children }: { title: string; text: string; child
 export function SignInPage({ session }: { session: Session }) {
   const client = useQueryClient();
   const isNew = !session.hasOwner;
+  const [forgot, setForgot] = useState(false);
   const [values, setValues] = useState({ name: '', email: '', password: '', setupCode: '' });
   const set = (key: keyof typeof values) => (event: React.ChangeEvent<HTMLInputElement>) => setValues({ ...values, [key]: event.target.value });
   const [submit, busy] = useAction(async () => {
-    const next = await post<Session>(isNew ? '/owner' : '/login', values);
+    const next = await post<Session>(isNew ? '/owner' : forgot ? '/owner/password' : '/login', values);
     const wanted = new URLSearchParams(location.search).get('next');
     if (wanted?.startsWith('/') && !wanted.startsWith('//')) return location.assign(wanted);
     client.setQueryData(['session'], next);
   });
+  const forget = (next: boolean) => {
+    setForgot(next);
+    setValues({ ...values, password: '' });
+  };
   return (
     <Welcome
-      title={isNew ? 'Create your account' : 'Welcome back'}
-      text={isNew ? 'You will be the owner. You can add your team later.' : 'Sign in to see your chats and orders.'}
+      title={isNew ? 'Create your account' : forgot ? 'Choose a new password' : 'Welcome back'}
+      text={isNew ? 'You will be the owner. You can add your team later.' : forgot ? 'This is for the owner of the shop.' : 'Sign in to see your chats and orders.'}
     >
       <form className="form" onSubmit={(event) => { event.preventDefault(); void submit(); }}>
         {isNew && <Field label="Your name"><Input value={values.name} onChange={set('name')} autoComplete="name" required autoFocus /></Field>}
         <Field label="Email"><Input type="email" value={values.email} onChange={set('email')} autoComplete="username" required autoFocus={!isNew} /></Field>
-        <Field label="Password" hint={isNew && 'At least 8 characters.'}>
-          <Input type="password" value={values.password} onChange={set('password')} autoComplete={isNew ? 'new-password' : 'current-password'} required minLength={isNew ? 8 : undefined} />
+        <Field label={forgot ? 'New password' : 'Password'} hint={(isNew || forgot) && 'At least 8 characters.'}>
+          <Input type="password" value={values.password} onChange={set('password')} autoComplete={isNew || forgot ? 'new-password' : 'current-password'} required minLength={isNew || forgot ? 8 : undefined} />
         </Field>
-        {session.needsCode && (
+        {(session.needsCode || forgot) && (
           <Field label="Setup code" hint="It is shown in the window or log where the app was started. It proves this app is yours.">
             <Input value={values.setupCode} onChange={set('setupCode')} required />
           </Field>
         )}
-        <Button kind="primary" type="submit" busy={busy}>{isNew ? 'Create account' : 'Sign in'}</Button>
-        {!isNew && <p className="hint">Forgot your password? Ask the owner to set a new one under Settings, Team.</p>}
+        <Button kind="primary" type="submit" busy={busy}>{isNew ? 'Create account' : forgot ? 'Save and sign in' : 'Sign in'}</Button>
+        {!isNew && (forgot
+          ? <p className="hint"><button type="button" className="text-button" onClick={() => forget(false)}>Back to signing in</button></p>
+          : <p className="hint">Forgot your password? The owner can set a new one for you under Settings, Team. <button type="button" className="text-button" onClick={() => forget(true)}>I am the owner</button></p>)}
       </form>
     </Welcome>
   );
@@ -88,7 +95,7 @@ export function SetupPage({ owner }: { owner: boolean }) {
     const session = await post<Session>('/setup', { name, country, sample });
     if (connect === 'now') history.replaceState(null, '', '/admin/settings/whatsapp');
     client.setQueryData(['session'], session);
-    toast('Your shop is ready');
+    toast('Your shop is ready to try');
   });
   if (!owner) return <Welcome title="Almost there" text="The owner still has to finish setting up the shop. Please come back in a few minutes."><span /></Welcome>;
   const currency = countries.find((c) => c.code === country)?.currency;
@@ -106,7 +113,7 @@ export function SetupPage({ owner }: { owner: boolean }) {
         <Field label="Connect WhatsApp" hint={connect === 'later' ? 'Everything else works without it. You find it under Settings when you are ready.' : 'The app takes you through it next, step by step.'}>
           <Segmented label="Connect WhatsApp" value={connect} onChange={setConnect} options={[{ value: 'later', label: 'Later' }, { value: 'now', label: 'Now' }]} />
         </Field>
-        <Button kind="primary" type="submit" busy={busy} icon={Check}>Open my shop</Button>
+        <Button kind="primary" type="submit" busy={busy} icon={Check}>Create my shop</Button>
       </form>
     </Welcome>
   );

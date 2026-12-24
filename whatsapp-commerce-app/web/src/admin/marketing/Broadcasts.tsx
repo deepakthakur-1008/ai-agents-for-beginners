@@ -5,7 +5,7 @@ import { Link, useLocation } from 'wouter';
 import { get, post } from '../../lib/api';
 import { count, dateTime, plural } from '../../lib/format';
 import type { Campaign } from '../../lib/types';
-import { Button, Dialog, Empty, Loading, Pill, Problem, ask, toast, toastError } from '../../ui/kit';
+import { Button, Dialog, Empty, Pending, Pill, ask, toast, toastError } from '../../ui/kit';
 import { Preview } from '../chats/SendInteractive';
 import { useCampaigns, useMe } from '../data';
 import { NewBroadcast } from './NewBroadcast';
@@ -22,7 +22,8 @@ function CampaignPill({ campaign }: { campaign: Campaign }) {
 export function Broadcasts({ id }: { id: string | null }) {
   const { connected, practising } = useMe();
   const [, go] = useLocation();
-  const { data, error, refetch } = useCampaigns();
+  const broadcasts = useCampaigns();
+  const { data } = broadcasts;
   const [adding, setAdding] = useState(false);
   return (
     <>
@@ -30,7 +31,7 @@ export function Broadcasts({ id }: { id: string | null }) {
         <p className="muted">Send one message to many customers. Offers only go to people who agreed to receive them.</p>
         <Button kind="primary" icon={Plus} onClick={() => setAdding(true)}>New broadcast</Button>
       </div>
-      {error && !data ? <Problem error={error} retry={() => void refetch()} /> : !data ? <Loading /> : data.length ? (
+      {!data ? <Pending of={broadcasts} /> : data.length ? (
         <ul className="list">
           {data.map((c) => {
             const { sent, read, replied, total } = c.results;
@@ -60,7 +61,8 @@ const RECIPIENT: Record<string, [string, 'neutral' | 'good' | 'bad' | 'info']> =
 
 function BroadcastDetails({ id, onClose }: { id: string; onClose: () => void }) {
   const { store } = useMe();
-  const { data: c, error } = useQuery({ queryKey: ['campaign', id], queryFn: () => get<Campaign>(`/campaigns/${id}`) });
+  const broadcast = useQuery({ queryKey: ['campaign', id], queryFn: () => get<Campaign>(`/campaigns/${id}`) });
+  const { data: c } = broadcast;
   const example = (text = '') => text.replace('{name}', 'Asha').replace('{store}', () => store.name);
   const values = { ...c?.variables, ...Object.fromEntries((c?.template?.variables ?? []).map((v) => [v.key, example(c!.variables[v.key] ?? c!.variables[v.name])])) };
   const { data: preview } = useQuery({
@@ -68,7 +70,7 @@ function BroadcastDetails({ id, onClose }: { id: string; onClose: () => void }) 
     queryFn: () => post<Record<string, unknown> & { type: string }>('/templates/preview', { templateId: c!.template!.id, values, headerMedia: c!.variables.headerMedia }),
     enabled: Boolean(c?.template),
   });
-  if (!c) return <Dialog title="Broadcast" size="side" onClose={onClose}>{error ? <Problem error={error} /> : <Loading />}</Dialog>;
+  if (!c) return <Dialog title="Broadcast" size="side" onClose={onClose}><Pending of={broadcast} /></Dialog>;
   const r = c.results;
   const running = ['sending', 'scheduled'].includes(c.status);
   const steps = [{ label: 'Sent', value: r.sent }, { label: 'Delivered', value: r.delivered }, { label: 'Read', value: r.read }, { label: 'Replied', value: r.replied }];

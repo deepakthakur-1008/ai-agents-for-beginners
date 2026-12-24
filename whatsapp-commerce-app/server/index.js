@@ -4,7 +4,7 @@ try {
   const app = await start();
   const address = app.address.get();
   console.log(`\n  ChatShop is running.\n\n  Open  ${address}/admin\n`);
-  if (!app.core.users.exists()) console.log(`  Setup code (only needed from another computer): ${app.core.setupCode}\n`);
+  console.log(`  Setup code: ${app.core.setupCode}\n  You only need it ${app.core.users.exists() ? 'if you forget the password of the owner' : 'to create your account from another computer'}.\n`);
   for (const signal of ['SIGINT', 'SIGTERM']) {
     process.once(signal, async () => {
       await app.stop();

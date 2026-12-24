@@ -3,14 +3,15 @@ import { post } from '../lib/api';
 import { count } from '../lib/format';
 import { useDebounced } from '../lib/hooks';
 import type { Conversation } from '../lib/types';
-import { Avatar, Button, Dialog, Field, Input, useAction } from '../ui/kit';
+import { Avatar, Button, Dialog, Field, Input, Pending, useAction } from '../ui/kit';
 import { useContacts } from './data';
 
 /** Finds a customer by name or number, or adds a new one, and opens their chat. */
 export function PickCustomer({ title, action, onClose, onPick }: { title: string; action: string; onClose: () => void; onPick: (chat: Conversation) => void }) {
   const [q, setQ] = useState('');
   const [name, setName] = useState('');
-  const { data } = useContacts({ q: useDebounced(q.trim()), limit: 30 });
+  const people = useContacts({ q: useDebounced(q.trim()), limit: 30 });
+  const { data } = people;
   const isPhone = /^[+\d][\d\s()-]{6,}$/.test(q.trim());
   const [start, busy] = useAction(async (body: Record<string, string>) => onPick(await post<Conversation>('/conversations', body)));
   return (
@@ -26,6 +27,7 @@ export function PickCustomer({ title, action, onClose, onPick }: { title: string
           </div>
         )}
         <div>
+          {!data && <Pending of={people} />}
           {data?.contacts.map((c) => (
             <button key={c.id} type="button" className="person-row" onClick={() => start({ contactId: c.id })}>
               <Avatar name={c.name} size={40} />
