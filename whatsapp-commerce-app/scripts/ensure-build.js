@@ -1,4 +1,4 @@
-// Runs before "npm start": builds the web pages if they are missing or out of date.
+// Runs before "npm start" and "npm test": builds the web pages if they are missing or out of date.
 import { spawnSync } from 'node:child_process';
 import { existsSync, readdirSync, statSync } from 'node:fs';
 import { join, resolve } from 'node:path';

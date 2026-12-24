@@ -13,6 +13,7 @@
     "dev": "node scripts/dev.js",
     "build": "vite build",
     "typecheck": "tsc --noEmit",
+    "pretest": "node scripts/ensure-build.js",
     "test": "node --disable-warning=ExperimentalWarning --test \"tests/*.test.js\"",
     "check": "npm run typecheck && npm test"
   },
