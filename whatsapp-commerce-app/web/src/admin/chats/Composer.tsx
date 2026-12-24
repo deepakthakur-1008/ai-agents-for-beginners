@@ -1,14 +1,15 @@
 import {
-  ArrowUp, Contact as ContactIcon, ExternalLink, FileText, FileType2, House, Images, LayoutList, Lock, MapPin, MapPinned, Mic, Package, PhoneCall, Plus, ShoppingBag, Smile, StickyNote, Trash2, X, type LucideIcon,
+  ArrowUp, Contact as ContactIcon, ExternalLink, FileText, FileType2, House, Images, LayoutList, Lock, MapPin, MapPinned, MessageSquareReply, Mic, Package, PhoneCall, Plus, ShoppingBag, Smile, StickyNote, Trash2, X, type LucideIcon,
 } from 'lucide-react';
 import { useEffect, useRef, useState, type ClipboardEvent, type KeyboardEvent } from 'react';
+import { Link } from 'wouter';
 import { TypeIcon } from '../../chat/Bubble';
 import { post, upload } from '../../lib/api';
 import { firstName, seconds, waLink } from '../../lib/format';
 import { useMedia, useNow } from '../../lib/hooks';
 import { recordVoice, type Recorder } from '../../lib/media';
 import type { ConversationDetails, Message } from '../../lib/types';
-import { Button, IconButton, Popover, Segmented, cx, toast, toastError } from '../../ui/kit';
+import { Button, Dialog, Empty, IconButton, Popover, Segmented, ask, cx, toast, toastError } from '../../ui/kit';
 import { callCustomer } from '../calls';
 import { useMe, useQuickReplies } from '../data';
 import { AskCustomer, SendContact, SendFiles, SendLocation } from './attach';
@@ -18,16 +19,17 @@ import { SendInteractive } from './SendInteractive';
 import { SendTemplate } from './SendTemplate';
 import { Stickers } from './Stickers';
 
-type Panel = 'products' | 'order' | 'interactive' | 'location' | 'contact' | 'template' | 'ask-location' | 'ask-address';
+type Panel = 'saved' | 'products' | 'order' | 'interactive' | 'location' | 'contact' | 'template' | 'ask-location' | 'ask-address';
 
 // What was typed in each chat stays there while you look at another one.
 const drafts = new Map<string, string>();
 
-export function Composer({ chat, replyTo, onReplyDone }: { chat: ConversationDetails; replyTo: Message | null; onReplyDone: () => void }) {
+export function Composer({ chat, replyTo, onReply }: { chat: ConversationDetails; replyTo: Message | null; onReply: (message: Message | null) => void }) {
   const { id, contact } = chat;
   const { connected, store } = useMe();
   const now = useNow(15_000);
   const touch = useMedia('(pointer: coarse)');
+  const small = useMedia('(max-width: 760px)');
   const [text, setText] = useState(drafts.get(id) ?? '');
   const [note, setNote] = useState(false);
   const [panel, setPanel] = useState<Panel | null>(null);
@@ -39,6 +41,8 @@ export function Composer({ chat, replyTo, onReplyDone }: { chat: ConversationDet
   const box = useRef<HTMLDivElement>(null);
   const picker = useRef<HTMLInputElement>(null);
   const typedAt = useRef(0);
+  const answering = useRef(replyTo);
+  answering.current = replyTo;
   const { data: saved = [] } = useQuickReplies();
 
   const open = (chat.windowEndsAt ?? 0) > now;
@@ -88,9 +92,16 @@ export function Composer({ chat, replyTo, onReplyDone }: { chat: ConversationDet
   }, [blockedBy]);
 
   const deliver = async (message: Record<string, unknown>) => {
-    const answering = replyTo?.id;
-    onReplyDone();
-    await post(`/conversations/${id}/messages`, { message, replyTo: answering });
+    const target = answering.current;
+    // When several files go out, only the first one answers that message.
+    answering.current = null;
+    onReply(null);
+    try {
+      await post(`/conversations/${id}/messages`, { message, replyTo: target?.id });
+    } catch (error) {
+      if (target) onReply(target);
+      throw error;
+    }
   };
 
   const send = async () => {
@@ -101,8 +112,22 @@ export function Composer({ chat, replyTo, onReplyDone }: { chat: ConversationDet
       if (note) await post(`/conversations/${id}/notes`, { text: body });
       else await deliver({ type: 'text', text: body });
     } catch (error) {
-      setText(body);
+      // It comes back in front of whatever was typed in the meantime, also when another chat is open by now.
+      const all = [body, drafts.get(id)].filter(Boolean).join('\n');
+      drafts.set(id, all);
+      setText(all);
       toastError(error);
+    }
+  };
+
+  /** Nobody wants to say it all again, so a recording is kept until it has gone out or been thrown away. */
+  const sendVoice = async (sound: Blob): Promise<void> => {
+    try {
+      const { id: media } = await upload(sound, { purpose: 'voice', filename: 'voice.ogg' });
+      await deliver({ type: 'audio', media, voice: true });
+    } catch (error) {
+      const again = await ask({ title: 'Your voice message was not sent', text: error instanceof Error ? error.message : undefined, action: 'Try again', keep: 'Throw it away' });
+      if (again) await sendVoice(sound);
     }
   };
 
@@ -120,15 +145,17 @@ export function Composer({ chat, replyTo, onReplyDone }: { chat: ConversationDet
     const { selectionStart: from, selectionEnd: to } = element;
     setText(text.slice(0, from) + value + text.slice(to));
     requestAnimationFrame(() => {
-      element.focus();
+      // On a phone the keyboard would jump up after every emoji.
+      if (!touch) element.focus();
       element.setSelectionRange(from + value.length, from + value.length);
     });
   };
 
   const typed = text.match(/^\/(\S*)$/)?.[1];
   const matches = typed === undefined || note ? [] : saved.filter((r) => r.shortcut.startsWith(typed.toLowerCase())).slice(0, 6);
+  const filled = (reply: { text: string }) => reply.text.replaceAll('{name}', () => firstName(contact.name)).replaceAll('{store}', () => store.name);
   const takeSaved = (reply: { text: string }) => {
-    setText(reply.text.replaceAll('{name}', () => firstName(contact.name)).replaceAll('{store}', () => store.name));
+    setText(filled(reply));
     area.current?.focus();
   };
 
@@ -143,12 +170,14 @@ export function Composer({ chat, replyTo, onReplyDone }: { chat: ConversationDet
     } else if (event.key === 'Enter' && !event.shiftKey && !touch) {
       event.preventDefault();
       void send();
-    } else if (event.key === 'Escape' && replyTo) onReplyDone();
+    } else if (event.key === 'Escape' && replyTo) onReply(null);
   };
   const onPaste = (event: ClipboardEvent) => {
-    if (!event.clipboardData.files.length || note) return;
+    const { files: pasted, types } = event.clipboardData;
+    // Text copied from Word or Excel brings a picture of itself along. The text is what people mean.
+    if (!pasted.length || note || (types.includes('text/plain') && types.includes('text/html'))) return;
     event.preventDefault();
-    setFiles([...event.clipboardData.files]);
+    setFiles([...pasted]);
   };
   const choose = (accept: string) => {
     picker.current!.accept = accept;
@@ -158,6 +187,7 @@ export function Composer({ chat, replyTo, onReplyDone }: { chat: ConversationDet
   const attachments: { label: string; icon: LucideIcon; onSelect: () => void }[] = [
     { label: 'Photos and videos', icon: Images, onSelect: () => choose('image/*,video/mp4,video/3gpp') },
     { label: 'File', icon: FileText, onSelect: () => choose('') },
+    { label: 'Saved replies', icon: MessageSquareReply, onSelect: () => setPanel('saved') },
     { label: 'Products', icon: Package, onSelect: () => setPanel('products') },
     { label: 'Order', icon: ShoppingBag, onSelect: () => setPanel('order') },
     { label: 'Buttons or menu', icon: LayoutList, onSelect: () => setPanel('interactive') },
@@ -194,21 +224,15 @@ export function Composer({ chat, replyTo, onReplyDone }: { chat: ConversationDet
       {replyTo && !note && !blockedBy && (
         <div className="replying">
           <span><b>Reply to {replyTo.direction === 'in' ? contact.name : 'your message'}</b><span><TypeIcon type={replyTo.type} />{replyTo.content.text ?? replyTo.content.caption ?? replyTo.content.title ?? replyTo.content.filename ?? ''}</span></span>
-          <IconButton label="Do not reply to this" icon={X} onClick={onReplyDone} />
+          <IconButton label="Do not reply to this" icon={X} onClick={() => onReply(null)} />
         </div>
       )}
       {recorder ? (
         <Recording
           recorder={recorder}
-          onDone={async (sound) => {
+          onDone={(sound) => {
             setRecorder(null);
-            if (!sound) return;
-            try {
-              const { id: media } = await upload(sound, { purpose: 'voice', filename: 'voice.ogg' });
-              await deliver({ type: 'audio', media, voice: true });
-            } catch (error) {
-              toastError(error);
-            }
+            if (sound) void sendVoice(sound);
           }}
         />
       ) : blockedBy && !note ? (
@@ -249,7 +273,7 @@ export function Composer({ chat, replyTo, onReplyDone }: { chat: ConversationDet
             </Popover>
             <textarea
               ref={area} rows={1} value={text} onChange={(event) => write(event.target.value)} onKeyDown={onKey} onPaste={onPaste}
-              placeholder={note ? 'Only your team can see this' : 'Write a message, or / for saved replies'} aria-label={note ? 'Team note' : 'Message'} maxLength={4096}
+              placeholder={note ? 'Only your team can see this' : small ? 'Message' : 'Write a message, or / for saved replies'} aria-label={note ? 'Team note' : 'Message'} maxLength={4096}
             />
             {text.trim() || note ? (
               <IconButton label={note ? 'Save note' : 'Send'} icon={ArrowUp} className="send" onClick={send} disabled={!text.trim()} />
@@ -267,6 +291,15 @@ export function Composer({ chat, replyTo, onReplyDone }: { chat: ConversationDet
         }}
       />
       {files.length > 0 && <SendFiles files={files} chat={chat} deliver={deliver} onClose={() => setFiles([])} />}
+      {panel === 'saved' && (
+        <Dialog title="Saved replies" onClose={shared.onClose} footer={<Link className="btn" href="/automations">Change saved replies</Link>}>
+          {saved.length ? (
+            <ul className="template-list">
+              {saved.map((reply) => <li key={reply.id}><button type="button" onClick={() => (shared.onClose(), insert(filled(reply)))}><strong>/{reply.shortcut}</strong><span>{filled(reply)}</span></button></li>)}
+            </ul>
+          ) : <Empty icon={MessageSquareReply} title="No saved replies yet">Save the answers you give often, and send them with two taps.</Empty>}
+        </Dialog>
+      )}
       {panel === 'products' && <SendProducts {...shared} />}
       {panel === 'order' && <CreateOrder {...shared} />}
       {panel === 'interactive' && <SendInteractive {...shared} deliver={deliver} />}

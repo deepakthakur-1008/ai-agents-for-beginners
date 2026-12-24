@@ -5,6 +5,7 @@ const body = (text, example) => ({
   example: { body_text_named_params: Object.entries(example).map(([name, value]) => ({ param_name: name, example: value })) },
 });
 const link = (text, path, example) => ({ type: 'URL', text, url: `{base}${path}{{1}}`, example: [`{base}${path}${example}`] });
+const page = (text, path) => ({ type: 'URL', text, url: `{base}${path}` });
 const tap = (text) => ({ type: 'QUICK_REPLY', text });
 const buttons = (...list) => ({ type: 'BUTTONS', buttons: list });
 
@@ -155,7 +156,7 @@ export const STARTER_TEMPLATES = [
         offer: '10% off everything this week',
         code: 'WELCOME10',
       }),
-      buttons(link('Shop now', '/shop?from=', 'offer'), tap('Stop offers')),
+      buttons(link('Shop now', '/shop?code=', 'WELCOME10'), tap('Stop offers')),
     ],
   },
   {
@@ -168,7 +169,7 @@ export const STARTER_TEMPLATES = [
         store: 'Marigold Home',
         products: 'handmade planters and brass lamps',
       }),
-      buttons(link('See what is new', '/shop?from=', 'new'), tap('Stop offers')),
+      buttons(page('See what is new', '/shop'), tap('Stop offers')),
     ],
   },
   {

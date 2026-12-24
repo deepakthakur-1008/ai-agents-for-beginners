@@ -27,10 +27,34 @@ export const FILES = {
   document: { label: 'Files', max: 100 * MB, types: null },
 };
 
+/** The documents WhatsApp takes, by the ending of their name. */
+const DOCUMENTS = {
+  pdf: 'application/pdf',
+  doc: 'application/msword',
+  docx: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
+  xls: 'application/vnd.ms-excel',
+  xlsx: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+  ppt: 'application/vnd.ms-powerpoint',
+  pptx: 'application/vnd.openxmlformats-officedocument.presentationml.presentation',
+  txt: 'text/plain',
+};
+export const NOT_TAKEN = 'WhatsApp does not take this kind of file. It takes PDF, Word, Excel, PowerPoint and text files, besides photos, videos and sound. You could save it as a PDF, or send a link to it.';
+
 export const baseMime = (mime) => String(mime ?? '').split(';')[0].trim().toLowerCase();
 
 /** How WhatsApp will treat a file: anything it cannot show as a photo, video or sound goes as a document. */
 export function fileKind(mime) {
   const type = baseMime(mime);
   return ['image', 'video', 'audio', 'sticker'].find((kind) => FILES[kind].types.includes(type)) ?? 'document';
+}
+
+/** The type a file is handed to WhatsApp as, or null when WhatsApp takes no such files. */
+export function uploadType(mime, filename) {
+  const type = baseMime(mime);
+  if (fileKind(type) !== 'document' || Object.values(DOCUMENTS).includes(type)) return type;
+  // Browsers do not always recognise Word and Excel files, so then the name has to tell.
+  const byName = DOCUMENTS[String(filename ?? '').split('.').pop().toLowerCase()];
+  if (byName && /^application\/(octet-stream|zip|x-zip-compressed)$/.test(type)) return byName;
+  // A list saved as CSV is plain text to WhatsApp.
+  return /^text\/|^application\/(json|xml|csv)$/.test(type) ? 'text/plain' : null;
 }

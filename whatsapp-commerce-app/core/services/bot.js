@@ -129,11 +129,31 @@ export function botService({ db, now, api, settings, contacts, conversations, me
     return productsMessage(all, `${category && category !== '*' ? category : 'Our products'}. Tap “Buy now” to add one to your cart.${more}`);
   }
 
+  const askOption = (product) => ({
+    type: 'list',
+    text: `Which ${product.options.name.toLowerCase()} would you like for ${product.name}?`,
+    button: clip(`Choose ${product.options.name}`, 20),
+    sections: [{ rows: product.options.values.map((value) => ({ id: `opt:${product.sku}|${value}`, title: value })) }],
+  });
+
+  /** The cart, with buttons to go on. What can no longer be bought is named once and taken out, so that the rest can still be ordered. */
   function cartMessage(cart, lead) {
     const quote = carts.view(cart);
-    if (!quote.lines.length) return buttons('Your cart is empty.', [['menu:products', MENU.products], ['menu:person', MENU.person]]);
-    const notes = quote.problems.length ? `\n\n${quote.problems.join('\n')}` : '';
-    return buttons(`${lead}\n\n${carts.summary(quote)}${notes}`, [['cart:checkout', 'Checkout'], ['cart:more', 'Keep shopping'], ['cart:clear', 'Empty cart']]);
+    // Carts from the catalog inside WhatsApp do not say which size or colour.
+    if (quote.choose) return askOption(products.view(products.bySku(quote.choose)));
+    const notes = [...quote.problems, quote.couponProblem && `Code ${cart.coupon}: ${quote.couponProblem}`].filter(Boolean).join('\n');
+    if (quote.problems.length) carts.save({ code: cart.code, items: quote.lines, coupon: cart.coupon, source: cart.source });
+    if (!quote.lines.length) return buttons([notes, 'Your cart is empty.'].filter(Boolean).join('\n'), [['menu:products', MENU.products], ['menu:person', MENU.person]]);
+    return buttons([lead, carts.summary(quote), notes].filter(Boolean).join('\n\n'), [['cart:checkout', 'Checkout'], ['cart:more', 'Keep shopping'], ['cart:clear', 'Empty cart']]);
+  }
+
+  /** A customer typed a discount code. */
+  function useCode(contact, { code, label, minimum, problem }) {
+    if (problem) return { type: 'text', text: problem };
+    const open = carts.openFor(contact.id);
+    const cart = carts.save({ code: open?.code, items: parseJson(open?.items, []), coupon: code, contactId: contact.id, source: open?.source ?? 'chat' });
+    const lead = `${code} gives you ${label.toLowerCase()}${minimum ? ` when you spend ${minimum} or more` : ''}.`;
+    return parseJson(cart.items, []).length ? cartMessage(cart, `${lead} Your cart:`) : buttons(`${lead} It comes off when you order.`, [['menu:products', MENU.products]]);
   }
 
   function addToCart(contact, sku, option) {
@@ -141,18 +161,14 @@ export function botService({ db, now, api, settings, contacts, conversations, me
     if (!products.isForSale(found, practice())) return buttons('Sorry, that is no longer for sale.', [['menu:products', MENU.products]]);
     const product = products.view(found);
     if (product.stock === 0) return buttons(`Sorry, ${product.name} is sold out.`, [['menu:products', 'See other products']]);
-    if (product.options && !product.options.values.includes(option)) {
-      return {
-        type: 'list',
-        text: `Which ${product.options.name.toLowerCase()} would you like for ${product.name}?`,
-        button: clip(`Choose ${product.options.name}`, 20),
-        sections: [{ rows: product.options.values.map((value) => ({ id: `opt:${sku}|${value}`, title: value })) }],
-      };
-    }
+    if (product.options && !product.options.values.includes(option)) return askOption(product);
     const open = carts.openFor(contact.id);
     const items = open ? parseJson(open.items, []) : [];
-    const same = items.find((i) => (i.sku === sku || i.productId === product.id) && (i.option ?? null) === (option ?? null));
-    if (same) same.quantity += 1;
+    const mine = items.filter((i) => i.sku === sku || i.productId === product.id);
+    const undecided = product.options && mine.find((i) => !product.options.values.includes(i.option));
+    const same = mine.find((i) => (i.option ?? null) === (option ?? null));
+    if (undecided) undecided.option = option;
+    else if (same) same.quantity += 1;
     else items.push({ sku, option: option ?? null, quantity: 1 });
     const cart = carts.save({ code: open?.code, items, coupon: open?.coupon, contactId: contact.id, source: open?.source ?? 'chat' });
     return cartMessage(cart, `Added ${product.name}${option ? ` (${option})` : ''}. Your cart:`);
@@ -175,7 +191,7 @@ export function botService({ db, now, api, settings, contacts, conversations, me
     if (store().status === 'paused') return buttons(PAUSED, [['menu:orders', MENU.orders], ['menu:person', MENU.person]]);
     if (!cart) return browse();
     const quote = carts.view(cart);
-    if (!quote.lines.length || quote.problems.length) return cartMessage(cart, 'Please check your cart:');
+    if (!quote.lines.length || quote.problems.length) return cartMessage(cart, 'Something in your cart has changed. This is what is left:');
     conversations.setFlow(conversation.id, { step: 'address', cartId: cart.id });
     if (contact.address) {
       return buttons(`Deliver to this address?\n\n${clip(contact.address, 600)}`, [['address:same', 'Yes, send it here'], ['address:new', 'Use another']]);
@@ -186,7 +202,7 @@ export function botService({ db, now, api, settings, contacts, conversations, me
   function askPayment(conversation, flow, address) {
     const quote = carts.view(carts.row(flow.cartId));
     const methods = payments.methods({ practice: practice() });
-    conversations.setFlow(conversation.id, { ...flow, step: 'payment', address });
+    conversations.setFlow(conversation.id, { ...flow, step: 'payment', address, total: quote.total });
     const text = `${carts.summary(quote)}\n\nDeliver to:\n${clip(address.text, 300)}\n\nChoose how to pay, and we will place your order. To change the address, type the new one.`;
     if (methods.length <= 3) return buttons(text, methods.map((m) => [`pay:${m.id}`, m.label]));
     return {
@@ -206,7 +222,9 @@ export function botService({ db, now, api, settings, contacts, conversations, me
       const order = await orders.create({
         contactId: contact.id,
         items: parseJson(cart.items, []),
-        coupon: cart.coupon,
+        // A code that stopped working is left out. The total tells whether the customer has seen that.
+        coupon: carts.view(cart).coupon?.code,
+        total: flow.total,
         address: flow.address,
         paymentMethod: method,
         source: cart.source === 'web' ? 'website and chat' : 'chat',
@@ -216,7 +234,7 @@ export function botService({ db, now, api, settings, contacts, conversations, me
       return sent ? null : { type: 'cta', text: `Thank you. Your order ${orders.label(order)} is placed.`, label: 'View order', url: orders.pageUrl(order) };
     } catch (error) {
       if (!error.code) throw error;
-      return cartMessage(cart, error.message);
+      return cartMessage(cart, error.code === 'cart_changed' ? 'Something changed just now. Please check your cart:' : error.message);
     }
   }
 
@@ -228,8 +246,8 @@ export function botService({ db, now, api, settings, contacts, conversations, me
       conversations.setFlow(conversation.id, null);
       return undefined;
     }
-    // A question in the middle of checkout is not an address.
-    if (typed.includes('?')) return undefined;
+    // A question in the middle of checkout is not an address. And once a person has joined the chat, the customer writes to them.
+    if (typed.includes('?') || (typed && conversation.bot_paused_until > now())) return undefined;
     if (typed && flow.step === 'payment' && typed.length >= 12) return askPayment(conversation, flow, { text: typed });
     if (flow.step === 'address') {
       if (id === 'address:same') return askPayment(conversation, flow, { text: contact.address });
@@ -328,6 +346,7 @@ export function botService({ db, now, api, settings, contacts, conversations, me
     if (stars) return rate(contact, conversation, null, stars);
     if (title === 'Continue') {
       db.run('UPDATE conversations SET needs_human = 1 WHERE id = ?', conversation.id);
+      conversations.changed(conversation.id);
       return null;
     }
     return undefined;
@@ -383,6 +402,10 @@ export function botService({ db, now, api, settings, contacts, conversations, me
     // Suggested questions and slash commands in WhatsApp arrive as plain text.
     const command = text.toLowerCase().replace(/^\//, '');
     const choice = Object.keys(MENU).find((key) => key === command.replace('shop', 'products') || MENU[key].toLowerCase() === command);
+
+    const typedCode = message.type === 'text' && conversation.bot_paused_until <= now() && text.match(/^(?:(?:use|code|coupon)[\s:]+)*([a-z0-9]{2,20})[.!]?$/i)?.[1];
+    const discount = typedCode && carts.coupons.find(typedCode, practice());
+    if (discount) return useCode(contact, discount);
 
     const step = choice ? undefined : await continueCheckout(contact, conversation, message, id);
     if (step !== undefined) return step;

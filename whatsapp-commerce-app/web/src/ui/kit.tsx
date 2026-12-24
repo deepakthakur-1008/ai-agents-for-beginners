@@ -233,9 +233,9 @@ export function CheckBox({ checked, onChange, children }: { checked: boolean; on
 }
 
 /** One choice out of a few, shown side by side. */
-export function Segmented<T extends string | number>({ options, value, onChange, label, wrap }: { options: { value: T; label: ReactNode; count?: number }[]; value: T; onChange: (value: T) => void; label: string; wrap?: boolean }) {
+export function Segmented<T extends string | number>({ options, value, onChange, label, wrap, ...rest }: { options: { value: T; label: ReactNode; count?: number }[]; value: T; onChange: (value: T) => void; label: string; wrap?: boolean; id?: string; 'aria-describedby'?: string }) {
   return (
-    <div className={cx('segmented', wrap && 'wrap')} role="group" aria-label={label}>
+    <div {...rest} className={cx('segmented', wrap && 'wrap')} role="group" aria-label={label}>
       {options.map((option) => (
         <button key={option.value} type="button" aria-pressed={option.value === value} onClick={() => onChange(option.value)}>
           {option.label}
@@ -455,11 +455,12 @@ export const LabelTag = ({ name, color }: { name: string; color: string }) => (
   <span className="label-tag"><i style={{ background: color }} />{name}</span>
 );
 
-export function Empty({ icon: Icon, title, children, action }: { icon: LucideIcon; title: string; children?: ReactNode; action?: ReactNode }) {
+/** With `page` there is nothing else on the page, so the title is the page's own heading. */
+export function Empty({ icon: Icon, title, children, action, page }: { icon: LucideIcon; title: string; children?: ReactNode; action?: ReactNode; page?: boolean }) {
   return (
     <div className="empty">
       <span className="empty-icon"><Icon aria-hidden /></span>
-      <h3>{title}</h3>
+      {page ? <h1>{title}</h1> : <h2>{title}</h2>}
       {children && <p>{children}</p>}
       {action}
     </div>
@@ -473,7 +474,7 @@ export const Loading = ({ label = 'Loading' }: { label?: string }) => (
 export function Problem({ error, retry }: { error: unknown; retry?: () => void }) {
   return (
     <div className="empty">
-      <h3>This could not be loaded</h3>
+      <h2>This could not be loaded</h2>
       <p>{error instanceof Error ? error.message : 'Please try again.'}</p>
       {retry && <Button onClick={retry}>Try again</Button>}
     </div>

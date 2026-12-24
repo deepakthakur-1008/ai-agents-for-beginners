@@ -1,15 +1,14 @@
 import { useQuery } from '@tanstack/react-query';
-import { Clock, FileType2, Images, Send, UsersRound } from 'lucide-react';
-import { useRef, useState } from 'react';
+import { Clock, FileType2, Send, UsersRound } from 'lucide-react';
+import { useState } from 'react';
 import { Link } from 'wouter';
-import { mediaUrl, post } from '../../lib/api';
+import { post } from '../../lib/api';
 import { count, dateTime, plural } from '../../lib/format';
 import { useDebounced } from '../../lib/hooks';
-import { uploadFile } from '../../lib/media';
 import type { Campaign, Template } from '../../lib/types';
-import { Avatar, Button, Dialog, Empty, Field, Input, LabelTag, Loading, Select, Switch, ask, cx, toast, toastError, useAction } from '../../ui/kit';
+import { Avatar, Button, Dialog, Empty, Field, Input, LabelTag, Loading, Select, Switch, ask, cx, toast, useAction } from '../../ui/kit';
 import { Preview } from '../chats/SendInteractive';
-import { templateTitle } from '../chats/SendTemplate';
+import { HeaderPhoto, needsPhoto, templateTitle } from '../chats/SendTemplate';
 import { useContacts, useCoupons, useLabels, useMe, useTemplates } from '../data';
 
 // These are about one person's order or cart, so they make no sense for a crowd.
@@ -34,17 +33,16 @@ export function NewBroadcast({ onClose, onDone }: { onClose: () => void; onDone:
   const [audience, setAudience] = useState<Audience>({ type: 'everyone', labels: [], contacts: [] });
   const [later, setLater] = useState(false);
   const [when, setWhen] = useState(() => localTime(Date.now() + 3_600_000));
-  const picker = useRef<HTMLInputElement>(null);
 
   const usable = (templates ?? []).filter((t) => t.status === 'APPROVED' && t.category !== 'AUTHENTICATION' && !forOnePerson(t));
   const template = usable.find((t) => t.id === templateId);
   const choose = (t: Template) => {
     setTemplateId(t.id);
     setPhoto('');
-    setValues(Object.fromEntries(t.variables.map((v) => [v.key, FILLED[v.name] ?? (v.name === 'link' ? v.example : v.name === 'code' ? (coupons[0]?.code ?? '') : '')])));
+    setValues(Object.fromEntries(t.variables.map((v) => [v.key, FILLED[v.name] ?? (v.name === 'code' ? (coupons[0]?.code ?? '') : '')])));
   };
-  // Names and the shop's own name fill themselves in. The end of a ready-made link only marks where shoppers came from.
-  const asked = template?.variables.filter((v) => !FILLED[v.name] && !(v.name === 'link' && template.starter)) ?? [];
+  // Names and the shop's own name fill themselves in.
+  const asked = template?.variables.filter((v) => !FILLED[v.name]) ?? [];
 
   const { data: reach } = useQuery({
     queryKey: ['reach', templateId, audience],
@@ -64,7 +62,7 @@ export function NewBroadcast({ onClose, onDone }: { onClose: () => void; onDone:
   const [send, busy] = useAction(async () => {
     const empty = asked.find((v) => !values[v.key]?.trim());
     if (empty) throw new Error(`Fill in “${empty.label}”.`);
-    if (template!.header && template!.header.type !== 'text' && !photo && !template!.header.media) throw new Error('Choose a photo.');
+    if (needsPhoto(template!) && !photo) throw new Error('Choose a photo.');
     const at = later ? new Date(when).getTime() : null;
     if (later && !(at! > Date.now())) throw new Error('Choose a time in the future.');
     const people = connected ? plural(reach?.count ?? 0, 'person', 'people') : plural(reach?.count ?? 0, 'practice customer');
@@ -121,13 +119,7 @@ export function NewBroadcast({ onClose, onDone }: { onClose: () => void; onDone:
         <div className="form">
           <section className="form">
             <h3 className="step">Message <Button small kind="quiet" onClick={() => setTemplateId('')}>Choose another</Button></h3>
-            {template.header && template.header.type !== 'text' && (
-              <div className="photo-pick">
-                {(photo || template.header.media) && <img src={mediaUrl(photo || template.header.media!)} alt="Photo in the message" />}
-                <Button small icon={Images} onClick={() => picker.current!.click()}>{photo || template.header.media ? 'Change photo' : 'Choose a photo'}</Button>
-                <input ref={picker} type="file" accept="image/*" hidden onChange={(event) => { const file = event.target.files?.[0]; if (file) uploadFile(file, 'photo').then((f) => setPhoto(f.id), toastError); event.target.value = ''; }} />
-              </div>
-            )}
+            <HeaderPhoto template={template} photo={photo} onPhoto={setPhoto} />
             {asked.map((v) => (
               <Field key={v.key} label={v.label} hint={v.example && `For example: ${v.example}`}>
                 <Input value={values[v.key] ?? ''} list={v.name === 'code' ? 'codes' : undefined} onChange={(event) => setValues({ ...values, [v.key]: event.target.value })} />

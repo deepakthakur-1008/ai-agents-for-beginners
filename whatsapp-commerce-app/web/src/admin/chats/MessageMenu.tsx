@@ -6,7 +6,7 @@ import { dateTime } from '../../lib/format';
 import { useDebounced } from '../../lib/hooks';
 import type { ConversationDetails, Message } from '../../lib/types';
 import { Avatar, Button, Dialog, Input, MenuList, Popover, ask, copy, cx, toast, toastError, useAction, type MenuItem } from '../../ui/kit';
-import { useContacts, useConversations } from '../data';
+import { useChatSearch, useConversations, useMe } from '../data';
 import { reactTo } from './ChatView';
 import { EmojiPicker } from './EmojiPicker';
 
@@ -14,38 +14,12 @@ const CAN_FORWARD = ['text', 'image', 'video', 'audio', 'document', 'sticker', '
 
 export function MessageMenu({ message, chat, onReply }: { message: Message; chat: ConversationDetails; onReply: () => void }) {
   const [dialog, setDialog] = useState<'forward' | 'info' | null>(null);
-  const [picking, setPicking] = useState(false);
   const trigger = useRef<HTMLSpanElement>(null);
   const { content, type } = message;
   const text = content.text ?? content.caption ?? content.title ?? '';
   const open = (chat.windowEndsAt ?? 0) > Date.now() && !chat.contact.blocked;
   const real = Boolean(message.wamid) && !message.deleted && type !== 'call';
-
-  // On a phone there is no pointer to hover with, so a long press opens the menu.
-  useEffect(() => {
-    const bubble = trigger.current?.closest('.bubble') as HTMLElement | null;
-    if (!bubble) return;
-    let timer: ReturnType<typeof setTimeout>;
-    const show = () => trigger.current?.querySelector('button')?.click();
-    const down = (event: PointerEvent) => {
-      if (event.pointerType === 'touch') timer = setTimeout(show, 480);
-    };
-    const stop = () => clearTimeout(timer);
-    const right = (event: MouseEvent) => {
-      if ((event.target as HTMLElement).closest('a, .popover') || getSelection()?.toString()) return;
-      event.preventDefault();
-      if ((event as PointerEvent).pointerType !== 'touch') show();
-    };
-    bubble.addEventListener('pointerdown', down);
-    for (const name of ['pointerup', 'pointermove', 'pointercancel'] as const) bubble.addEventListener(name, stop);
-    bubble.addEventListener('contextmenu', right);
-    return () => {
-      stop();
-      bubble.removeEventListener('pointerdown', down);
-      for (const name of ['pointerup', 'pointermove', 'pointercancel'] as const) bubble.removeEventListener(name, stop);
-      bubble.removeEventListener('contextmenu', right);
-    };
-  }, []);
+  useLongPress(trigger);
 
   const hide = async () => {
     if (!(await ask({ title: 'Delete this message?', text: 'It disappears from this app only. WhatsApp does not let businesses take back a message, so the customer still has it.', action: 'Delete here', danger: true }))) return;
@@ -57,29 +31,14 @@ export function MessageMenu({ message, chat, onReply }: { message: Message; chat
     CAN_FORWARD.includes(type) && !message.deleted && !content.metaId && { label: 'Forward', icon: Forward, onSelect: () => setDialog('forward') },
     Boolean(content.media) && { label: 'Download', icon: Download, onSelect: () => void Object.assign(document.createElement('a'), { href: `${mediaUrl(content.media!)}?download`, download: '' }).click() },
     { label: message.starred ? 'Remove star' : 'Star', icon: message.starred ? StarOff : Star, onSelect: () => void post(`/messages/${message.id}/star`, { starred: !message.starred }).catch(toastError) },
-    message.direction === 'out' && { label: 'Message info', icon: Info, onSelect: () => setDialog('info') },
+    message.direction === 'out' && real && message.status !== 'failed' && { label: 'Message info', icon: Info, onSelect: () => setDialog('info') },
     '-',
     { label: 'Delete', icon: Trash2, danger: true, onSelect: () => void hide() },
   ];
   return (
     <span ref={trigger} className="message-menu">
       <Popover trigger={<button type="button" aria-label="Message menu"><ChevronDown aria-hidden /></button>}>
-        {(close) => (
-          <>
-            {real && open && (picking ? (
-              <EmojiPicker onPick={(emoji) => { close(); setPicking(false); void reactTo(message, emoji); }} />
-            ) : (
-              <div className="react-row">
-                {QUICK_REACTIONS.map((emoji) => {
-                  const on = message.reactions.ours === emoji;
-                  return <button key={emoji} type="button" className={cx(on && 'on')} aria-pressed={on} aria-label={`React with ${emoji}`} onClick={() => { close(); void reactTo(message, on ? '' : emoji); }}>{emoji}</button>;
-                })}
-                <button type="button" aria-label="More reactions" onClick={() => setPicking(true)}><Plus aria-hidden /></button>
-              </div>
-            ))}
-            {!picking && <MenuList items={items} close={close} />}
-          </>
-        )}
+        {(close) => <Choices message={message} mayReact={real && open} items={items} close={close} />}
       </Popover>
       {dialog === 'forward' && <ForwardDialog message={message} onClose={() => setDialog(null)} />}
       {dialog === 'info' && (
@@ -95,20 +54,109 @@ export function MessageMenu({ message, chat, onReply }: { message: Message; chat
   );
 }
 
+/** What is inside the menu. It starts from the beginning every time the menu opens. */
+function Choices({ message, mayReact, items, close }: { message: Message; mayReact: boolean; items: (MenuItem | false | '-')[]; close: () => void }) {
+  const [picking, setPicking] = useState(false);
+  const react = (emoji: string) => {
+    close();
+    void reactTo(message, emoji);
+  };
+  if (picking) return <EmojiPicker onPick={react} />;
+  return (
+    <>
+      {mayReact && (
+        <div className="react-row">
+          {QUICK_REACTIONS.map((emoji) => {
+            const on = message.reactions.ours === emoji;
+            return <button key={emoji} type="button" className={cx(on && 'on')} aria-pressed={on} aria-label={`React with ${emoji}`} onClick={() => react(on ? '' : emoji)}>{emoji}</button>;
+          })}
+          <button type="button" aria-label="More reactions" onClick={() => setPicking(true)}><Plus aria-hidden /></button>
+        </div>
+      )}
+      <MenuList items={items} close={close} />
+    </>
+  );
+}
+
+/** On a phone there is no pointer to hover with, so a long press on the message opens its menu. On a computer the right button does. */
+function useLongPress(menu: React.RefObject<HTMLElement | null>) {
+  useEffect(() => {
+    const bubble = menu.current?.closest('.bubble') as HTMLElement | null;
+    if (!bubble) return;
+    let timer: ReturnType<typeof setTimeout>;
+    let start = { x: 0, y: 0 };
+    let held = false;
+    const box = () => menu.current?.querySelector<HTMLElement>('.popover');
+    const show = () => {
+      if (!box()?.matches(':popover-open')) menu.current?.querySelector('button')?.click();
+    };
+    // The menu and its windows sit inside the message, but what happens in them is not about the message.
+    const inside = (event: Event) => menu.current?.contains(event.target as Node);
+    const down = (event: PointerEvent) => {
+      held = false;
+      if (event.pointerType !== 'touch' || inside(event)) return;
+      start = { x: event.clientX, y: event.clientY };
+      timer = setTimeout(() => {
+        held = true;
+        show();
+        // Lifting a finger next to an open menu closes it, so from here on the finger belongs to the menu.
+        box()?.setPointerCapture(event.pointerId);
+      }, 480);
+    };
+    const stop = () => clearTimeout(timer);
+    // A finger never lies perfectly still.
+    const move = (event: PointerEvent) => {
+      if (Math.hypot(event.clientX - start.x, event.clientY - start.y) > 10) stop();
+    };
+    const up = () => {
+      stop();
+      if (!held) return;
+      held = false;
+      // Holding a photo must not open it as well.
+      const swallow = (event: Event) => (event.preventDefault(), event.stopPropagation());
+      bubble.addEventListener('click', swallow, true);
+      setTimeout(() => {
+        bubble.removeEventListener('click', swallow, true);
+        show();
+      }, 50);
+    };
+    const right = (event: PointerEvent | MouseEvent) => {
+      if (inside(event)) return;
+      const touch = 'pointerType' in event && event.pointerType === 'touch';
+      if (!touch && ((event.target as HTMLElement).closest('a') || getSelection()?.toString())) return;
+      event.preventDefault();
+      if (!touch) show();
+    };
+    bubble.addEventListener('pointerdown', down);
+    bubble.addEventListener('pointermove', move);
+    bubble.addEventListener('pointerup', up);
+    bubble.addEventListener('pointercancel', stop);
+    bubble.addEventListener('contextmenu', right);
+    return () => {
+      stop();
+      bubble.removeEventListener('pointerdown', down);
+      bubble.removeEventListener('pointermove', move);
+      bubble.removeEventListener('pointerup', up);
+      bubble.removeEventListener('pointercancel', stop);
+      bubble.removeEventListener('contextmenu', right);
+    };
+  }, [menu]);
+}
+
 function ForwardDialog({ message, onClose }: { message: Message; onClose: () => void }) {
+  const { connected } = useMe();
   const [q, setQ] = useState('');
   const [chosen, setChosen] = useState<Map<string, string>>(new Map());
   const search = useDebounced(q.trim());
   const recent = useConversations({ filter: 'all', label: '' }, 60);
-  const found = useContacts({ q: search, limit: 30 });
+  const found = useChatSearch(search);
   const now = Date.now();
   // Outside 24 hours only templates are allowed, so only offer chats that can take this message.
-  const list = (recent.data?.conversations ?? []).filter((c) => (c.windowEndsAt ?? 0) > now && !c.contact.blocked);
-  const shown = search ? list.filter((c) => found.data?.contacts.some((p) => p.id === c.contact.id)) : list;
+  const shown = ((search ? found.data : recent.data)?.conversations ?? []).filter((c) => (c.windowEndsAt ?? 0) > now && !c.contact.blocked && c.contact.practice !== connected);
   const [send, busy] = useAction(async () => {
     const results = await post<Message[]>(`/messages/${message.id}/forward`, { to: [...chosen.keys()] });
-    const failed = results.filter((m) => m.status === 'failed').length;
-    if (failed) toast(`${failed} could not be sent. Open the chat to see why.`, 'bad');
+    const failed = results.filter((m) => m.status === 'failed');
+    if (failed.length) toast(`${failed.length === results.length ? 'It was not forwarded.' : `${failed.length} of ${results.length} could not be sent.`} ${failed[0]!.error?.message ?? ''}`, 'bad');
     else toast('Forwarded');
     onClose();
   });

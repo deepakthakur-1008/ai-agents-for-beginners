@@ -38,6 +38,13 @@ export const useConversations = ({ filter, label }: ChatFilter, limit: number) =
     queryFn: fetcher<{ conversations: Conversation[]; counts: Counts }>(`/conversations?${queryText({ filter, label, limit })}`),
     placeholderData: (before) => before,
   });
+export const useChatSearch = (q: string) =>
+  useQuery({
+    queryKey: ['search', q],
+    queryFn: fetcher<{ conversations: Conversation[]; messages: Message[] }>(`/search?${queryText({ q })}`),
+    placeholderData: (before) => before,
+    enabled: Boolean(q),
+  });
 export const useConversation = (id: string) => useQuery({ queryKey: ['conversation', id], queryFn: fetcher<ConversationDetails>(`/conversations/${id}`) });
 export const useThread = (id: string) => useQuery({ queryKey: ['messages', id], queryFn: fetcher<ThreadData>(`/conversations/${id}/messages`), staleTime: Infinity });
 export const useLabels = () => useQuery({ queryKey: ['labels'], queryFn: fetcher<Label[]>('/labels') });
@@ -168,6 +175,8 @@ export function useSync(openChat: string | null, notify: { sound: boolean; deskt
       client.setQueryData<ThreadData>(['messages', data.conversationId], (t) => t && { ...t, messages: t.messages.filter((m) => m.id !== data.id) });
       return;
     }
+    // The server did not let us listen. It may be restarting, or this person may have been signed out.
+    if (type === 'refused') return void client.invalidateQueries({ queryKey: ['session'] });
     if (type === 'order.new') orderCame(data.order);
     if (type === 'call.changed') callCame(data.call);
     if (type === 'mode.changed' || type === 'reconnected') return void client.invalidateQueries();

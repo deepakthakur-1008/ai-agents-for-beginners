@@ -1,6 +1,6 @@
 import { useQueryClient } from '@tanstack/react-query';
 import {
-  Archive, ArchiveRestore, ArrowLeft, Ban, Bell, BellOff, Bot, BotOff, CheckCheck, EllipsisVertical, Hand, MailOpen, Megaphone, PanelRight, Phone, Pin, PinOff, Trash2, UserCheck, UserPlus, X,
+  Archive, ArchiveRestore, ArrowLeft, Ban, Bell, BellOff, Bot, BotOff, CheckCheck, ChevronLeft, ChevronRight, EllipsisVertical, Hand, MailOpen, Megaphone, PanelRight, Phone, Pin, PinOff, Trash2, UserCheck, UserPlus, X,
 } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
 import { useLocation } from 'wouter';
@@ -73,8 +73,17 @@ export function ChatView({ id, crowded, jumpTo, onJumped }: { id: string; crowde
     return () => document.removeEventListener('visibilitychange', read);
   }, [unread, id, Boolean(thread.data)]);
 
-  if (chat.error && !data) return <div className="chat"><Problem error={chat.error} retry={() => void chat.refetch()} /></div>;
-  if (!data || !thread.data) return <div className="chat"><Loading /></div>;
+  const back = () => (history.state?.list ? history.back() : go('/chats', { replace: true }));
+  const arrow = <IconButton label="Back to chats" icon={ArrowLeft} className="back" onClick={back} />;
+  if (!data || !thread.data) {
+    const error = data ? thread.error : chat.error;
+    return (
+      <section className="chat" aria-label="Chat">
+        <header className="chat-head">{arrow}</header>
+        {error ? <Problem error={error} retry={() => (void chat.refetch(), void thread.refetch())} /> : <Loading />}
+      </section>
+    );
+  }
 
   const { contact } = data;
   const change = (values: Record<string, unknown>, done?: string) => patch<Conversation>(`/conversations/${id}`, values).then(() => done && toast(done), toastError);
@@ -94,7 +103,7 @@ export function ChatView({ id, crowded, jumpTo, onJumped }: { id: string; crowde
   };
   const clear = async () => {
     if (await ask({ title: 'Delete this chat?', text: 'The messages are deleted from this app only. The customer keeps their copy.', action: 'Delete chat', danger: true })) {
-      await remove(`/conversations/${id}`).then(() => go('/chats'), toastError);
+      await remove(`/conversations/${id}`).then(back, toastError);
       client.removeQueries({ queryKey: ['messages', id] });
     }
   };
@@ -103,7 +112,7 @@ export function ChatView({ id, crowded, jumpTo, onJumped }: { id: string; crowde
     <>
       <section className="chat" aria-label={`Chat with ${contact.name}`}>
         <header className="chat-head">
-          <IconButton label="Back to chats" icon={ArrowLeft} className="back" onClick={() => go('/chats')} />
+          {arrow}
           <button type="button" className="chat-who" onClick={toggleDetails} aria-label={`${contact.name}, show details`}>
             <Avatar name={contact.name} size={42} />
             <span><strong>{contact.name}</strong><Subtitle chat={data} /></span>
@@ -121,7 +130,7 @@ export function ChatView({ id, crowded, jumpTo, onJumped }: { id: string; crowde
                   ]
                 : []),
               { label: data.needsHuman ? 'Mark as answered' : 'Mark as waiting', icon: data.needsHuman ? CheckCheck : Hand, onSelect: () => void change({ needsHuman: !data.needsHuman }) },
-              { label: 'Mark as unread', icon: MailOpen, onSelect: () => (go('/chats'), setTimeout(() => void change({ unread: true }), 80)) },
+              { label: 'Mark as unread', icon: MailOpen, onSelect: () => (back(), setTimeout(() => void change({ unread: true }), 80)) },
               { label: data.pinned ? 'Unpin' : 'Pin to the top', icon: data.pinned ? PinOff : Pin, onSelect: () => void change({ pinned: !data.pinned }) },
               { label: data.muted ? 'Unmute' : 'Mute', icon: data.muted ? Bell : BellOff, onSelect: () => void change({ muted: !data.muted }) },
               { label: data.archived ? 'Move back to chats' : 'Archive', icon: data.archived ? ArchiveRestore : Archive, onSelect: () => void change({ archived: !data.archived }, data.archived ? 'Moved back to your chats' : 'Archived. It comes back when they write again.') },
@@ -150,7 +159,7 @@ export function ChatView({ id, crowded, jumpTo, onJumped }: { id: string; crowde
           onContact={(person) => void post<Conversation>('/conversations', person).then((c) => go(`/chats/${c.id}`), toastError)}
           menuOf={(m) => <MessageMenu message={m} chat={data} onReply={() => setReplyTo(m)} />}
         />
-        <Composer chat={data} replyTo={replyTo} onReplyDone={() => setReplyTo(null)} />
+        <Composer chat={data} replyTo={replyTo} onReply={setReplyTo} />
       </section>
       {showDetails && (roomy ? (
         <aside className="details" aria-label="Customer details"><Details chat={data} onJump={(target) => void show(target)} onClose={toggleDetails} /></aside>
@@ -188,7 +197,7 @@ function Banner({ chat, onChange }: { chat: ConversationDetails; onChange: (valu
     return (
       <div className="strip">
         <BotOff aria-hidden />
-        <span>{long ? 'Automatic replies are off in this chat.' : `You are answering. Automatic replies come back in ${duration(chat.botPausedUntil - now)}.`}</span>
+        <span>{long ? 'Automatic replies are off in this chat.' : `Automatic replies are paused for ${duration(chat.botPausedUntil - now)}.`}</span>
         <Button small kind="quiet" icon={Bot} onClick={() => onChange({ botPaused: false }, 'Automatic replies are back on')}>Turn on now</Button>
       </div>
     );
@@ -212,7 +221,13 @@ function PhotoViewer({ first, messages, onClose }: { first: Message; messages: M
       <img src={mediaUrl(photo.content.media!)} alt={photo.content.caption ?? 'Photo'} />
       {photo.content.caption && <p>{photo.content.caption}</p>}
       <div>
-        {photos.length > 1 && <span>{at + 1} of {photos.length}</span>}
+        {photos.length > 1 && (
+          <>
+            <IconButton label="Previous photo" icon={ChevronLeft} disabled={at === 0} onClick={() => step(-1)} />
+            <span>{at + 1} of {photos.length}</span>
+            <IconButton label="Next photo" icon={ChevronRight} disabled={at === photos.length - 1} onClick={() => step(1)} />
+          </>
+        )}
         <a className="btn small" href={`${mediaUrl(photo.content.media!)}?download`} download>Download</a>
         <IconButton label="Close" icon={X} onClick={() => box.current!.close()} />
       </div>

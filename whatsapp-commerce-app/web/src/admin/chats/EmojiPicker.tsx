@@ -3,11 +3,13 @@ import { EMOJI } from '../../chat/emoji';
 import { useStored } from '../../lib/hooks';
 
 export function EmojiPicker({ onPick }: { onPick: (emoji: string) => void }) {
-  const [recent, setRecent] = useStored<string[]>('recent-emoji', []);
+  const [latest, setLatest] = useStored<string[]>('recent-emoji', []);
+  // Shown as they were when this opened, so that nothing moves under your finger while you pick several.
+  const [recent] = useState(latest);
   const [group, setGroup] = useState(0);
   const groups: [string, string[]][] = [...(recent.length ? [['Recent', recent] as [string, string[]]] : []), ...EMOJI.map(([name, list]) => [name, list.split(' ')] as [string, string[]])];
   const pick = (emoji: string) => {
-    setRecent([emoji, ...recent.filter((e) => e !== emoji)].slice(0, 32));
+    setLatest((now) => [emoji, ...now.filter((e) => e !== emoji)].slice(0, 32));
     onPick(emoji);
   };
   const [name, list] = groups[Math.min(group, groups.length - 1)]!;

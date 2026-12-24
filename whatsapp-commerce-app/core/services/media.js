@@ -1,6 +1,6 @@
 import { isWebm, webmToOgg } from '../lib/ogg.js';
 import { fail, newId, notFound, oneLine } from '../lib/util.js';
-import { FILES, baseMime, fileKind } from '../whatsapp/limits.js';
+import { FILES, NOT_TAKEN, baseMime, fileKind, uploadType } from '../whatsapp/limits.js';
 
 const text = (bytes, from, to) => String.fromCharCode(...bytes.subarray(from, to));
 
@@ -17,6 +17,8 @@ export function sniff(bytes, claimed) {
   if (bytes[0] === 0xff && (bytes[1] & 0xf6) === 0xf0) return 'audio/aac';
   if (text(bytes, 4, 8) === 'ftyp') {
     if (text(bytes, 8, 11) === '3gp') return 'video/3gpp';
+    // Photos from newer phones are kept in the same kind of box as a video.
+    if (/^(hei|hev|mif|msf|avi)/.test(text(bytes, 8, 11))) return 'image/heic';
     return text(bytes, 8, 11) === 'M4A' || baseMime(claimed).startsWith('audio/') ? 'audio/mp4' : 'video/mp4';
   }
   if (isWebm(bytes)) return baseMime(claimed) === 'audio/webm' ? 'audio/webm' : 'video/webm';
@@ -71,8 +73,8 @@ export function mediaService({ db, now, files }) {
       const isPhoto = ['product', 'photo'].includes(purpose);
       const kind = isPhoto ? 'image' : purpose === 'sticker' ? 'sticker' : fileKind(type);
       const { label, max, types } = FILES[kind];
-      if (types && !types.includes(type)) {
-        fail(kind === 'image' ? 'Use a JPG or PNG photo.' : kind === 'sticker' ? 'A sticker must be a WebP picture.' : `${label} of this type cannot be sent.`);
+      if (!(types ? types.includes(type) : uploadType(type, filename))) {
+        fail(kind === 'image' ? 'Use a JPG or PNG photo.' : kind === 'sticker' ? 'A sticker must be a WebP picture.' : NOT_TAKEN);
       }
       if (data.length > max) fail(`That file is too big. ${label} can be up to ${max >= 1048576 ? `${max / 1048576} MB` : `${max / 1024} KB`}.`);
       const id = await save(data, { mime: type, filename, isPublic: isPhoto });

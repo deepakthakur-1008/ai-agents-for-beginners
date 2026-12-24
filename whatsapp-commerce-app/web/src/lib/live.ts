@@ -15,18 +15,33 @@ function setOnline(value: boolean) {
   watchers.forEach((tell) => tell(value));
 }
 
+/** One screen in trouble must not keep the news from the others. */
+function tellAll(event: LiveEvent) {
+  for (const tell of [...listeners]) {
+    try {
+      tell(event);
+    } catch (error) {
+      reportError(error);
+    }
+  }
+}
+
 function connect() {
-  source = new EventSource('/api/events');
-  source.addEventListener('ready', () => {
+  const own = new EventSource('/api/events');
+  source = own;
+  own.addEventListener('ready', () => {
     setOnline(true);
     // After a break in the connection anything may have changed.
-    if (opened++) listeners.forEach((tell) => tell({ type: 'reconnected', data: {} }));
+    if (opened++) tellAll({ type: 'reconnected', data: {} });
   });
-  source.addEventListener('update', (event) => {
-    const update = JSON.parse((event as MessageEvent).data) as LiveEvent;
-    listeners.forEach((tell) => tell(update));
-  });
-  source.onerror = () => setOnline(false);
+  own.addEventListener('update', (event) => tellAll(JSON.parse((event as MessageEvent).data)));
+  own.onerror = () => {
+    setOnline(false);
+    if (own.readyState !== EventSource.CLOSED) return;
+    // The browser tries again by itself when the connection drops, but not after a refusal, such as while the server restarts.
+    tellAll({ type: 'refused', data: {} });
+    setTimeout(() => source === own && listeners.size && connect(), 4000);
+  };
 }
 
 /** Runs the callback for every change on the server, as it happens. */

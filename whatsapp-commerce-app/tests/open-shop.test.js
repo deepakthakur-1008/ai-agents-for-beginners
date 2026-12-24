@@ -66,6 +66,11 @@ test('sample coupons and products are refused in an open shop', async () => {
   assert.match(quote.problems[0], /no longer for sale/);
   assert.match(quote.couponProblem, /not valid/);
   await assert.rejects(world.visitor('GET', `/shop/products/${vase.slug}`), { status: 404 });
+  const chatWith = async (contactId) => (await world.api('POST', '/conversations', { contactId })).id;
+  const { id: real } = world.core.contacts.fromPhone('+91 98200 11223', { name: 'Dev' });
+  await assert.rejects(world.api('POST', `/conversations/${await chatWith(real)}/products`, { ids: [bowl.id, vase.id] }), /sample for practising/);
+  await world.says('Hi');
+  assert.equal((await world.api('POST', `/conversations/${await chatWith(world.customer.id)}/products`, { ids: [bowl.id, vase.id] })).type, 'list', 'a practice customer may see both');
   await world.api('PATCH', `/products/${vase.id}`, { name: 'Vase from our studio', price: 90000 });
   assert.equal((await world.visitor('GET', '/shop/products')).length, 2, 'a sample product someone edits becomes their own');
 });
@@ -272,7 +277,7 @@ test('planned broadcasts stop when the app changes between practice and real cus
   const meta = fakeMeta();
   const world = await createWorld({ sample: true, fetch: meta.fetch });
   const offer = (await world.api('GET', '/templates')).find((t) => t.starter === 'offer');
-  const variables = { 'body.name': '{name}', 'body.store': '{store}', 'body.offer': '10% off', 'body.code': 'WELCOME10', 'button.0': 'offer' };
+  const variables = { 'body.name': '{name}', 'body.store': '{store}', 'body.offer': '10% off', 'body.code': 'WELCOME10' };
   const plan = await world.api('POST', '/campaigns', { name: 'Later', templateId: offer.id, variables, audience: { type: 'everyone' }, scheduledAt: world.now() + DAY });
   await world.api('POST', '/connection', { phoneNumberId: '111', wabaId: '222', appId: '333', accessToken: 'EAAtoken', appSecret: 'shhh' });
   await world.api('POST', '/connection/live');

@@ -13,7 +13,12 @@ const client = new QueryClient({ defaultOptions: { queries: { retry, staleTime: 
 /** The practice phone on its own, so it can be opened on a real phone next to the computer. */
 function App() {
   const [asked] = useState(() => new URLSearchParams(location.search));
-  const { data } = useQuery({ queryKey: ['session'], queryFn: () => get<Session>('/session') });
+  const { data, refetch } = useQuery({ queryKey: ['session'], queryFn: () => get<Session>('/session') });
+  useEffect(() => {
+    const again = () => void refetch();
+    window.addEventListener('signed-out', again);
+    return () => window.removeEventListener('signed-out', again);
+  }, [refetch]);
   useEffect(() => {
     if (data && !data.user) location.href = `/admin?next=${encodeURIComponent(location.pathname + location.search)}`;
     else if (data && location.search) history.replaceState(null, '', '/phone');

@@ -241,7 +241,7 @@ export async function loadSample(core) {
   if (offer) {
     const id = newId('cmp');
     const at = now() - 9 * DAY;
-    const variables = { 'body.name': '{name}', 'body.store': '{store}', 'body.offer': '10% off everything this week', 'body.code': 'WELCOME10', 'button.0': 'offer' };
+    const variables = { 'body.name': '{name}', 'body.store': '{store}', 'body.offer': '10% off everything this week', 'body.code': 'WELCOME10' };
     db.run(
       "INSERT INTO campaigns (id, name, template_id, variables, audience, status, started_at, finished_at, created_by, created_at) VALUES (?, 'Festive week, 10% off', ?, ?, ?, 'done', ?, ?, ?, ?)",
       id, offer.id, JSON.stringify(variables), JSON.stringify({ type: 'everyone' }), at, at + 20_000, teamMember, at,

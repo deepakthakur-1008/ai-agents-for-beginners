@@ -31,6 +31,12 @@ export function cartService({ db, now, emit, settings, contacts, products, jobs,
 
   const coupons = {
     list: () => db.all('SELECT * FROM coupons ORDER BY created_at DESC').map(couponView),
+    /** What a code someone typed is good for, or undefined when there is no such code. */
+    find(code, practice = practising()) {
+      const coupon = db.get('SELECT * FROM coupons WHERE code = ?', oneLine(code, 30).toUpperCase());
+      if (!coupon || (coupon.demo && !practice)) return undefined;
+      return { ...couponView(coupon), minimum: coupon.min_total ? money(coupon.min_total) : null, problem: checkCoupon(coupon.code, Infinity, practice).problem ?? null };
+    },
     create(input, { demo = false } = {}) {
       const code = oneLine(input.code, 20).toUpperCase().replace(/[^A-Z0-9]/g, '') || fail('Enter a code using letters and numbers.');
       if (db.get('SELECT 1 FROM coupons WHERE code = ?', code)) fail('You already have that code.');
@@ -62,6 +68,7 @@ export function cartService({ db, now, emit, settings, contacts, products, jobs,
     const store = settings.get('store');
     const lines = [];
     const problems = [];
+    let choose = null;
     const wanted = new Map();
     for (const item of Array.isArray(items) ? items.slice(0, 50) : []) {
       const product = db.get('SELECT * FROM products WHERE id = ? OR sku = ?', String(item.productId ?? ''), String(item.sku ?? ''));
@@ -72,6 +79,7 @@ export function cartService({ db, now, emit, settings, contacts, products, jobs,
       const options = parseJson(product.options);
       const option = options ? options.values.find((v) => v === item.option) : null;
       if (options && !option) {
+        choose ??= product.sku;
         problems.push(`Choose a ${options.name.toLowerCase()} for ${product.name}.`);
         continue;
       }
@@ -133,6 +141,8 @@ export function cartService({ db, now, emit, settings, contacts, products, jobs,
       total: subtotal - discount + shipping + tax,
       currency: store.currency,
       problems: [...new Set(problems)],
+      /** The first product that still needs a size, colour or the like. */
+      choose,
     };
   }
 
@@ -219,6 +229,7 @@ export function cartService({ db, now, emit, settings, contacts, products, jobs,
       db.run('UPDATE carts SET status = ?, order_id = ?, updated_at = ? WHERE id = ?', status, orderId, now(), id);
       jobs.cancel(`cart:${id}`);
     },
-    markReminded: (id) => db.run('UPDATE carts SET reminded_at = ? WHERE id = ?', now(), id),
+    /** A code promised in the reminder is in the cart already, so nobody has to type it. */
+    markReminded: (id, code) => db.run('UPDATE carts SET reminded_at = ?, coupon = coalesce(?, coupon) WHERE id = ?', now(), code || null, id),
   };
 }

@@ -2,7 +2,7 @@ import { Fragment, type ReactNode } from 'react';
 
 // WhatsApp's own formatting: *bold*, _italic_, ~struck~, `code`, ```code``` and links.
 const TOKENS =
-  /```(?<block>[\s\S]+?)```|`(?<code>[^`\n]+)`|(?<link>https?:\/\/[^\s<>]*[^\s<>.,:;!?"'\])])|(?<![\p{L}\p{N}*])\*(?<bold>[^\s*](?:[^*\n]*[^\s*])?)\*(?![\p{L}\p{N}*])|(?<![\p{L}\p{N}_])_(?<italic>[^\s_](?:[^_\n]*[^\s_])?)_(?![\p{L}\p{N}_])|(?<![\p{L}\p{N}~])~(?<struck>[^\s~](?:[^~\n]*[^\s~])?)~(?![\p{L}\p{N}~])/gu;
+  /```(?<block>[\s\S]+?)```|`(?<code>[^`\n]+)`|(?<link>(?:[Hh]ttps?:\/\/|(?<![\p{L}\p{N}.@\/-])[Ww]ww\.)[^\s<>]*[^\s<>.,:;!?"'\])])|(?<![\p{L}\p{N}*])\*(?<bold>[^\s*](?:[^*\n]*[^\s*])?)\*(?![\p{L}\p{N}*])|(?<![\p{L}\p{N}_])_(?<italic>[^\s_](?:[^_\n]*[^\s_])?)_(?![\p{L}\p{N}_])|(?<![\p{L}\p{N}~])~(?<struck>[^\s~](?:[^~\n]*[^\s~])?)~(?![\p{L}\p{N}~])/gu;
 
 function inline(text: string): ReactNode[] {
   const out: ReactNode[] = [];
@@ -13,7 +13,7 @@ function inline(text: string): ReactNode[] {
     at = match.index + match[0].length;
     const key = match.index;
     if (block ?? code) out.push(<code key={key}>{(block ?? code)!.trim()}</code>);
-    else if (link) out.push(<a key={key} href={link} target="_blank" rel="noopener noreferrer">{link}</a>);
+    else if (link) out.push(<a key={key} href={/^www/i.test(link) ? `https://${link}` : link} target="_blank" rel="noopener noreferrer">{link}</a>);
     else if (bold) out.push(<strong key={key}>{inline(bold)}</strong>);
     else if (italic) out.push(<em key={key}>{inline(italic)}</em>);
     else if (struck) out.push(<s key={key}>{inline(struck)}</s>);

@@ -114,6 +114,38 @@ test('photos from customers are downloaded; photos to customers are uploaded onc
   assert.match(meta.sent().at(-1).image.id, /^up/);
 });
 
+test('an answer typed in the WhatsApp Business app counts as an answer', async () => {
+  const { meta, world } = await liveWorld();
+  world.core.webhook(meta.incoming({ type: 'text', text: { body: 'I want to talk to a person' } }));
+  await world.pass();
+  const waiting = async () => (await world.api('GET', '/conversations?filter=waiting')).conversations.length;
+  assert.equal(await waiting(), 1);
+  const echo = { from: '919876543210', to: '919811122233', id: 'wamid.phone1', timestamp: String(Math.floor(world.now() / 1000)), type: 'text', text: { body: 'Hello, this is Olive' } };
+  world.core.webhook({ object: 'whatsapp_business_account', entry: [{ id: '222', changes: [{ field: 'smb_message_echoes', value: { messaging_product: 'whatsapp', metadata: { phone_number_id: '111' }, message_echoes: [echo] } }] }] });
+  await world.pass();
+  assert.equal(await waiting(), 0);
+  assert.equal(world.last(from(world)).sentBy, 'phone');
+  const before = meta.sent().length;
+  world.core.webhook(meta.incoming({ type: 'text', text: { body: 'Do you deliver on Sunday?' } }));
+  await world.pass();
+  assert.equal(meta.sent().length, before, 'the automatic replies stay quiet');
+});
+
+test('lists saved as CSV go out as plain text, and Word files by their name', async () => {
+  const { meta, world } = await liveWorld();
+  world.core.webhook(meta.incoming({ type: 'text', text: { body: 'Hello' } }));
+  await world.pass();
+  const { conversationId } = world.last(from(world));
+  const send = async (mime, filename) => {
+    const { id } = await world.core.media.upload(new Uint8Array([80, 75, 3, 4]), { mime, filename });
+    await world.api('POST', `/conversations/${conversationId}/messages`, { message: { type: 'document', media: id, filename } });
+    return meta.requests.findLast((r) => r.path === '/111/media').body.get('type');
+  };
+  assert.equal(await send('text/csv', 'prices.csv'), 'text/plain');
+  assert.equal(await send('', 'Offer.docx'), 'application/vnd.openxmlformats-officedocument.wordprocessingml.document');
+  assert.equal(meta.sent().at(-1).document.filename, 'Offer.docx');
+});
+
 test('a refused message says why, and can be sent again', async () => {
   const { meta, world } = await liveWorld();
   world.core.webhook(meta.incoming({ type: 'text', text: { body: 'Hello' } }));

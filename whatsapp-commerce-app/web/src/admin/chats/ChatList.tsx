@@ -3,18 +3,18 @@ import { BellOff, EllipsisVertical, MessageCirclePlus, Pin, Search, Star, Tag, X
 import { useState } from 'react';
 import { Link, useLocation, useSearch } from 'wouter';
 import { Ticks, TypeIcon } from '../../chat/Bubble';
-import { get, queryText } from '../../lib/api';
+import { get } from '../../lib/api';
 import { listTime } from '../../lib/format';
 import { useDebounced } from '../../lib/hooks';
 import type { Conversation, Message } from '../../lib/types';
 import { Avatar, Button, Dialog, Empty, IconButton, Loading, Menu, Problem, Segmented, cx } from '../../ui/kit';
-import { useConversations, useLabels } from '../data';
+import { useChatSearch, useConversations, useLabels } from '../data';
 import { useNotify } from '../notify';
 import { PickCustomer } from '../PickCustomer';
 
 const PAGE = 60;
 
-export function ChatList({ openId, onJump }: { openId: string | null; onJump: (id: string | null) => void }) {
+export function ChatList({ openId, away, onJump }: { openId: string | null; away: boolean; onJump: (id: string | null) => void }) {
   const [, go] = useLocation();
   const wanted = new URLSearchParams(useSearch()).get('show');
   const [filter, setFilter] = useState(wanted ?? 'all');
@@ -29,13 +29,13 @@ export function ChatList({ openId, onJump }: { openId: string | null; onJump: (i
 
   const open = (chat: string, message?: string) => {
     onJump(message ?? null);
-    go(`/chats/${chat}`);
+    go(`/chats/${chat}`, { state: fromList(openId) });
   };
   const counts = data?.counts;
   const chosen = labels.find((l) => l.id === label);
 
   return (
-    <section className="chat-list" aria-label="Chats">
+    <section className={cx('chat-list', away && 'away')} aria-label="Chats">
       <header>
         <h1>Chats</h1>
         <IconButton label="New chat" icon={MessageCirclePlus} onClick={() => setDialog('new')} />
@@ -77,7 +77,7 @@ export function ChatList({ openId, onJump }: { openId: string | null; onJump: (i
           <div className="chat-rows">
             {isPending ? <Loading /> : error && !data ? <Problem error={error} retry={() => void refetch()} /> : (
               <>
-                {data!.conversations.map((chat) => <Row key={chat.id} chat={chat} open={chat.id === openId} onOpen={() => onJump(null)} />)}
+                {data!.conversations.map((chat) => <Row key={chat.id} chat={chat} openId={openId} onOpen={() => onJump(null)} />)}
                 {!data!.conversations.length && <Empty icon={MessageCirclePlus} title={NOTHING[filter] ?? 'No chats yet'}>{filter === 'all' && 'When a customer writes to you, the chat appears here.'}</Empty>}
                 {data!.conversations.length === limit && <Button kind="quiet" className="more" onClick={() => setLimit(limit + PAGE)}>Show more</Button>}
               </>
@@ -91,12 +91,16 @@ export function ChatList({ openId, onJump }: { openId: string | null; onJump: (i
   );
 }
 
+/** Lets the arrow in a chat go back to the list, instead of adding another step for the phone's own Back button. */
+const fromList = (openId: string | null) => ({ list: !openId });
+
 const NOTHING: Record<string, string> = { unread: 'You have read everything', waiting: 'Nobody is waiting', mine: 'No chats are assigned to you', archived: 'No archived chats' };
 
-function Row({ chat, open, onOpen }: { chat: Conversation; open: boolean; onOpen: () => void }) {
+function Row({ chat, openId, onOpen }: { chat: Conversation; openId: string | null; onOpen: () => void }) {
   const { contact, last } = chat;
+  const open = chat.id === openId;
   return (
-    <Link href={`/chats/${chat.id}`} className={cx('chat-row', open && 'open', chat.unread > 0 && 'unread')} onClick={onOpen} aria-current={open ? 'true' : undefined}>
+    <Link href={`/chats/${chat.id}`} state={fromList(openId)} className={cx('chat-row', open && 'open', chat.unread > 0 && 'unread')} onClick={onOpen} aria-current={open ? 'true' : undefined}>
       <Avatar name={contact.name} size={48} />
       <span className="chat-main">
         <span className="chat-line">
@@ -122,17 +126,13 @@ function Row({ chat, open, onOpen }: { chat: Conversation; open: boolean; onOpen
 }
 
 function Results({ q, open, openId }: { q: string; open: (chat: string, message?: string) => void; openId: string | null }) {
-  const { data } = useQuery({
-    queryKey: ['search', q],
-    queryFn: () => get<{ conversations: Conversation[]; messages: Message[] }>(`/search?${queryText({ q })}`),
-    placeholderData: (before) => before,
-  });
+  const { data } = useChatSearch(q);
   if (!data) return <Loading label="Searching" />;
   if (!data.conversations.length && !data.messages.length) return <Empty icon={Search} title="Nothing found">Try a name, a phone number or a word from a message.</Empty>;
   return (
     <div className="chat-rows">
       {data.conversations.length > 0 && <h2 className="group">Chats</h2>}
-      {data.conversations.map((chat) => <Row key={chat.id} chat={chat} open={chat.id === openId} onOpen={() => {}} />)}
+      {data.conversations.map((chat) => <Row key={chat.id} chat={chat} openId={openId} onOpen={() => {}} />)}
       {data.messages.length > 0 && <h2 className="group">Messages</h2>}
       {data.messages.map((m) => <MessageRow key={m.id} message={m} onOpen={() => open(m.conversationId, m.id)} />)}
     </div>

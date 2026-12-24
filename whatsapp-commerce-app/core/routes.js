@@ -122,6 +122,7 @@ export function createRoutes(core) {
         contactId: contact.id,
         items: body.items,
         coupon: body.coupon,
+        total: body.total,
         address: { ...body.address, name: body.name, phone: body.phone, text: undefined },
         note: body.note,
         paymentMethod: body.paymentMethod,
@@ -212,7 +213,8 @@ export function createRoutes(core) {
     ['POST', '/conversations/:id/messages', 'staff', ({ params, body, user }) => messages.reply(params.id, compose(body.message), { user, replyTo: body.replyTo })],
     ['POST', '/conversations/:id/template', 'staff', ({ params, body, user }) =>
       messages.reply(params.id, templates.message(templates.row(body.templateId), body.values, { headerMedia: body.headerMedia }), { user })],
-    ['POST', '/conversations/:id/products', 'staff', ({ params, body, user }) => messages.reply(params.id, shareProducts(body), { user })],
+    ['POST', '/conversations/:id/products', 'staff', ({ params, body, user }) =>
+      messages.reply(params.id, shareProducts(body, isRehearsal(conversations.row(params.id).contact_id)), { user })],
     ['POST', '/conversations/:id/orders', 'staff', async ({ params, body, user }) => {
       const contact = contacts.row(conversations.row(params.id).contact_id);
       const order = await orders.create({ ...body, contactId: contact.id, source: 'created by you', by: user.id, practice: isRehearsal(contact.id) });
@@ -252,17 +254,24 @@ export function createRoutes(core) {
   /** Fills in what the browser leaves out, such as the ID behind each button. */
   function compose(message) {
     if (!message || typeof message !== 'object') fail('Write a message first.');
-    if (message.type === 'buttons') return { ...message, buttons: message.buttons.map((b) => ({ id: b.id || newId('btn'), title: oneLine(b.title, 60) })) };
+    if (message.type === 'buttons') return { ...message, buttons: (message.buttons ?? []).map((b) => ({ id: b.id || newId('btn'), title: oneLine(b.title, 60) })) };
     if (message.type === 'list') {
-      return { ...message, sections: message.sections.map((s) => ({ ...s, rows: s.rows.map((r) => ({ ...r, id: r.id || newId('row') })) })) };
+      return { ...message, sections: (message.sections ?? []).map((s) => ({ ...s, rows: (s.rows ?? []).map((r) => ({ ...r, id: r.id || newId('row') })) })) };
+    }
+    if (message.type === 'contacts') {
+      const { country } = settings.get('store');
+      const phone = (written) => formatPhone(normalizePhone(written, country) ?? fail('That phone number does not look right. Please check it, and add the country code.'));
+      return { ...message, contacts: (message.contacts ?? []).map((person) => ({ ...person, phone: phone(person.phone) })) };
     }
     if (message.type === 'template') fail('Choose the template from the list.');
     return message;
   }
 
-  function shareProducts({ ids = [], native = false }) {
-    const list = ids.slice(0, 10).map((id) => products.view(products.row(id)));
-    if (!list.length) fail('Choose a product.');
+  function shareProducts({ ids = [], native = false }, rehearsal) {
+    const rows = ids.slice(0, 10).map((id) => products.row(id));
+    if (!rows.length) fail('Choose a product.');
+    if (!rows.every((row) => products.isForSale(row, rehearsal))) fail('This customer cannot buy one of these products. It is hidden, or a sample for practising.');
+    const list = rows.map((row) => products.view(row));
     if (native) {
       if (list.length === 1) return { type: 'product', sku: list[0].sku };
       return { type: 'products', header: { type: 'text', text: 'Our picks for you' }, text: 'Tap to see details and add to your cart.', sections: [{ title: 'Products', skus: list.map((p) => p.sku) }] };

@@ -1,10 +1,11 @@
 import { useQueryClient } from '@tanstack/react-query';
+import { ShoppingCart } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
 import { Link, useLocation } from 'wouter';
 import { ApiError, post } from '../lib/api';
 import { money } from '../lib/format';
 import { useDebounced } from '../lib/hooks';
-import { Button, CheckBox, Field, Input, Loading, Problem, TextArea, useAction } from '../ui/kit';
+import { Button, CheckBox, Empty, Field, Input, Loading, Problem, TextArea, useAction } from '../ui/kit';
 import { saveCart, useOwnOrders, usePass, useQuote, useShop } from './data';
 import { CartLines, CouponBox, Notes, Sums, useTitle } from './parts';
 import { VerifyPhone } from './VerifyPhone';
@@ -57,7 +58,7 @@ export function Checkout() {
   const order = async (proof: string) => {
     const { name, phone, line, city, region: state, postal: code, note, marketing } = form;
     const { token } = await post<{ token: string }>('/shop/orders', {
-      name, phone, marketing, note, items: cart.items, coupon: quote?.coupon?.code, address: { line, city, region: state, postal: code }, paymentMethod: method, cartCode: cart.code || undefined, pass: proof || undefined,
+      name, phone, marketing, note, items: cart.items, coupon: quote?.coupon?.code, total: quote?.total, address: { line, city, region: state, postal: code }, paymentMethod: method, cartCode: cart.code || undefined, pass: proof || undefined,
     });
     remember(token);
     draft = { ...draft, note: '' };
@@ -84,7 +85,7 @@ export function Checkout() {
     }
   });
 
-  if (!cart.count && !placing) return <div className="in"><Notes list={notes} /><p className="page-title">Your cart is empty. <Link href="/">See what we sell</Link></p></div>;
+  if (!cart.count && !placing) return <div className="in"><Notes list={notes} /><Empty page icon={ShoppingCart} title="Your cart is empty" action={<Link className="btn primary" href="/">See what we sell</Link>} /></div>;
   if (!quote) return error ? <div className="in"><Problem error={error} retry={() => void refetch()} /></div> : <Loading />;
   return (
     <div className="in">

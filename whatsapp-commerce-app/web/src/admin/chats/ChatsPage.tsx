@@ -14,7 +14,8 @@ export function ChatsPage({ id, crowded }: { id: string | null; crowded: boolean
   const [jump, setJump] = useState<string | null>(null);
   return (
     <div className="chats">
-      {(!small || !id) && <ChatList openId={id} onJump={setJump} />}
+      {/* On a phone the list waits behind the open chat, so you come back to where you were. */}
+      <ChatList openId={id} away={small && Boolean(id)} onJump={setJump} />
       {id ? (
         <ChatView key={id} id={id} crowded={crowded} jumpTo={jump} onJumped={() => setJump(null)} />
       ) : (

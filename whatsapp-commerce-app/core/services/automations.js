@@ -8,7 +8,8 @@ export function automationService({ db, now, emit, settings, practising, contact
 
   function reminder(cart, contact, quote) {
     const { coupon } = settings.get('automations').cart;
-    const works = coupon && !carts.quote({ items: quote.lines, coupon, practice: carts.isPractice(cart) }).couponProblem;
+    // Only one code counts per order, so a cart that already has a good one gets no second.
+    const works = coupon && !quote.coupon && !carts.quote({ items: quote.lines, coupon, practice: carts.isPractice(cart) }).couponProblem;
     const code = works ? coupon.toUpperCase() : '';
     const items = carts.itemsText(quote);
     return {
@@ -42,7 +43,7 @@ export function automationService({ db, now, emit, settings, practising, contact
       if (!template) return null;
       message = templates.message(template, { name: firstName(contact), items, store: settings.get('store').name, code, link: cart.code });
     }
-    carts.markReminded(cart.id);
+    carts.markReminded(cart.id, code);
     return messages.send(contact.id, message, { by: 'bot' });
   }
 

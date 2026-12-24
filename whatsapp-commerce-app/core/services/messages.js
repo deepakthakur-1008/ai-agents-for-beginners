@@ -2,6 +2,7 @@ import { HOUR } from '../lib/time.js';
 import { clean, clip, fail, isHttpUrl, newId, notFound, parseJson } from '../lib/util.js';
 import { buildPayload, checkMessage, filesToUpload, previewText } from '../whatsapp/message.js';
 import { explainError } from '../whatsapp/errors.js';
+import { NOT_TAKEN, uploadType } from '../whatsapp/limits.js';
 
 const RANK = { sending: 0, accepted: 1, sent: 2, delivered: 3, read: 4 };
 const IN_CHATS = 'FROM messages m JOIN conversations v ON v.id = m.conversation_id JOIN contacts c ON c.id = v.contact_id';
@@ -84,7 +85,7 @@ export function messageService({ db, now, emit, api, contacts, conversations, me
         continue;
       }
       const { bytes, mime, filename } = await media.read(id);
-      const metaId = await api().upload(bytes, mime, filename);
+      const metaId = await api().upload(bytes, uploadType(mime, filename) ?? fail(NOT_TAKEN), filename);
       db.run('INSERT OR REPLACE INTO meta_uploads (source, meta_id, uploaded_at) VALUES (?, ?, ?)', id, metaId, now());
       files[id] = { id: metaId };
     }
@@ -218,13 +219,13 @@ export function messageService({ db, now, emit, api, contacts, conversations, me
       });
     },
 
-    /** A message the owner typed in the WhatsApp Business app on their phone. */
+    /** A message the owner typed in the WhatsApp Business app on their phone. Like an answer from here, it takes over from the automatic replies. */
     echo(event) {
       if (byWamid(event.wamid)) return null;
       const contact = contacts.resolve(event.to);
       const conversation = conversations.ensure(contact.id);
       const id = insert({ conversation, direction: 'out', message: event.content, wamid: event.wamid, status: 'sent', by: 'phone', at: event.at });
-      db.run('UPDATE conversations SET last_agent_at = ?, unread = 0 WHERE id = ?', event.at, conversation.id);
+      conversations.takeOver(conversation.id, event.at);
       return announce(id);
     },
 
@@ -290,10 +291,7 @@ export function messageService({ db, now, emit, api, contacts, conversations, me
     async reply(conversationId, message, { user, replyTo }) {
       const conversation = conversations.row(conversationId);
       const sent = await send(conversation.contact_id, message, { by: user.id, replyTo });
-      db.run(
-        'UPDATE conversations SET last_agent_at = ?, needs_human = 0, unread = 0, bot_paused_until = max(coalesce(bot_paused_until, 0), ?) WHERE id = ?',
-        now(), now() + HOUR, conversationId,
-      );
+      conversations.takeOver(conversationId);
       conversations.changed(conversationId);
       return sent;
     },
@@ -383,6 +381,7 @@ export function messageService({ db, now, emit, api, contacts, conversations, me
     async forward(id, conversationIds, user) {
       const message = row(id);
       const content = parseJson(message.content, {});
+      if (message.revoked) fail('The customer deleted this message.');
       if (!['text', 'image', 'video', 'audio', 'document', 'sticker', 'location', 'contacts'].includes(message.type)) {
         fail('Only texts, photos, videos, files, locations and contacts can be forwarded.');
       }

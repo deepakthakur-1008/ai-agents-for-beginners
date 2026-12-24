@@ -6,6 +6,8 @@ import { LIMITS } from '../whatsapp/limits.js';
 const PLACEHOLDER = /\{\{\s*(\w+)\s*\}\}/g;
 const placeholders = (text) => [...new Set([...String(text ?? '').matchAll(PLACEHOLDER)].map((m) => m[1]))];
 const isPosition = (name) => /^\d+$/.test(name);
+/** Such a link opens the shop with the discount already in the cart. */
+const endsInCode = (url) => /[?&]code=\{\{\s*1\s*\}\}$/.test(url);
 /** Adds WhatsApp's own "Allow" and "Don't allow" to a message that asks whether the shop may call. */
 const CALL_REQUEST = 'CALL_PERMISSION_REQUEST';
 const CALL_BUTTON_WORKS_FOR = 7 * 24 * 60;
@@ -55,7 +57,10 @@ export function templateService({ db, now, emit, api, settings, publicUrl, media
     };
     collect(header?.format === 'TEXT' ? header : null, 'header');
     collect(text, 'body');
+    const saysCode = placeholders(text?.text).includes('code');
     buttons.forEach((button, index) => {
+      // Buttons use the offer code that is in the text.
+      if (saysCode && (button.type === 'COPY_CODE' || (button.type === 'URL' && endsInCode(button.url)))) return;
       if (button.type === 'URL' && placeholders(button.url).length) {
         variables.push({ key: `button.${index}`, name: 'link', label: `Ending of the “${button.text}” link`, example: String(button.example?.[0] ?? '').split('/').pop().split('=').pop() });
       }
@@ -87,7 +92,7 @@ export function templateService({ db, now, emit, api, settings, publicUrl, media
     const components = withBase(parseJson(template.components, []));
     const out = [];
     // WhatsApp refuses empty details, line breaks and long runs of spaces.
-    const value = (key, name) => clip(oneLine(values[key] ?? values[name] ?? '', 900) || '-', 900);
+    const value = (key, name) => clip(oneLine(values[key] ?? values[name] ?? values[`body.${name}`] ?? '', 900) || '-', 900);
 
     if (template.category === 'AUTHENTICATION') {
       const code = value('body.code', 'code');
@@ -125,7 +130,7 @@ export function templateService({ db, now, emit, api, settings, publicUrl, media
       if (button.type === 'URL') {
         item.url = button.url;
         if (placeholders(button.url).length) {
-          const ending = value(`button.${index}`, 'link');
+          const ending = value(`button.${index}`, endsInCode(button.url) ? 'code' : 'link');
           item.url = button.url.replace(PLACEHOLDER, () => ending);
           out.push({ type: 'button', sub_type: 'url', index: String(index), parameters: [{ type: 'text', text: ending }] });
         }

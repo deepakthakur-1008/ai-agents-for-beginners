@@ -218,6 +218,8 @@ input[type='color'].input { padding: 4px; width: 64px; }
 /* Toasts */
 .toasts { position: fixed; inset: auto 0 calc(20px + env(safe-area-inset-bottom)) 0; width: fit-content; max-width: min(520px, calc(100vw - 24px)); margin: 0 auto; padding: 0; border: 0; background: none; overflow: visible; }
 .toasts:popover-open { display: grid; gap: 8px; }
+/* In a chat the bottom is where you write. */
+body:has(.composer) .toasts { inset: 76px 0 auto; }
 .toast { display: flex; align-items: center; gap: 12px; padding: 11px 10px 11px 16px; border-radius: 12px; background: #14241c; color: #fff; font-weight: 550; box-shadow: var(--shadow); animation: rise 0.16s ease-out; }
 .toast.bad { background: #8f1f1f; }
 .toast span { flex: 1; }
@@ -240,7 +242,7 @@ input[type='color'].input { padding: 4px; width: 64px; }
 .label-tag { display: inline-flex; align-items: center; gap: 6px; font-size: 13px; color: var(--ink-2); white-space: nowrap; }
 .label-tag i { width: 9px; height: 9px; border-radius: 3px; }
 .empty { display: grid; justify-items: center; align-content: center; gap: 10px; padding: 48px 24px; text-align: center; color: var(--ink-2); }
-.empty h3 { color: var(--ink); font-size: 17px; }
+.empty :is(h1, h2) { color: var(--ink); font-size: 17px; }
 .empty p { max-width: 42ch; }
 .empty .btn { margin-top: 6px; }
 .empty-icon { display: grid; place-items: center; width: 60px; height: 60px; border-radius: 20px; background: var(--primary-soft); color: var(--primary-ink); }

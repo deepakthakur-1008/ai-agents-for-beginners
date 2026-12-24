@@ -3,7 +3,7 @@ import { useEffect, useMemo, useState } from 'react';
 import { fileSize, firstName } from '../../lib/format';
 import { isPicture, uploadFile } from '../../lib/media';
 import type { ConversationDetails } from '../../lib/types';
-import { Button, Dialog, Field, IconButton, Input, TextArea, toast, toastError, useAction } from '../../ui/kit';
+import { Button, Dialog, Field, IconButton, Input, TextArea, toastError, useAction } from '../../ui/kit';
 import { useMe } from '../data';
 
 export type Deliver = (message: Record<string, unknown>) => Promise<unknown>;
@@ -11,8 +11,10 @@ export interface PanelProps { chat: ConversationDetails; onClose: () => void }
 
 // ---- Photos, videos and files
 
+const MOST = 20;
+
 export function SendFiles({ files, chat, deliver, onClose }: { files: File[]; chat: ConversationDetails; deliver: Deliver; onClose: () => void }) {
-  const [list, setList] = useState(() => files.slice(0, 20).map((file) => ({ file, caption: '' })));
+  const [list, setList] = useState(() => files.slice(0, MOST).map((file) => ({ file, caption: '' })));
   const [sending, setSending] = useState(0);
   const previews = useMemo(() => new Map(files.map((file) => [file, isPicture(file) || file.type.startsWith('video/') ? URL.createObjectURL(file) : null])), [files]);
   useEffect(() => () => previews.forEach((url) => url && URL.revokeObjectURL(url)), [previews]);
@@ -44,6 +46,7 @@ export function SendFiles({ files, chat, deliver, onClose }: { files: File[]; ch
       onSubmit={send}
       footer={<Button kind="primary" type="submit" icon={ArrowUp} busy={sending > 0}>{sending ? `Sending ${sending} of ${list.length}` : `Send to ${firstName(chat.contact.name)}`}</Button>}
     >
+      {files.length > MOST && <p className="hint over">You can send {MOST} files at a time. These are the first {MOST} of the {files.length} you chose.</p>}
       <ul className="files">
         {list.map((item, index) => {
           const url = previews.get(item.file);
@@ -52,10 +55,13 @@ export function SendFiles({ files, chat, deliver, onClose }: { files: File[]; ch
               {url ? item.file.type.startsWith('video/') ? <video src={url} muted /> : <img src={url} alt="" /> : <span className="file-icon"><FileText aria-hidden /></span>}
               <div>
                 <strong>{item.file.name}</strong> <small className="muted">{fileSize(item.file.size)}</small>
-                <Input
-                  placeholder="Add a caption" aria-label={`Caption for ${item.file.name}`} value={item.caption} maxLength={1024} autoFocus={index === 0}
-                  onChange={(event) => setList(list.with(index, { ...item, caption: event.target.value }))}
-                />
+                {/* WhatsApp has no captions under sound. */}
+                {!item.file.type.startsWith('audio/') && (
+                  <Input
+                    placeholder="Add a caption" aria-label={`Caption for ${item.file.name}`} value={item.caption} maxLength={1024} autoFocus={index === 0}
+                    onChange={(event) => setList(list.with(index, { ...item, caption: event.target.value }))}
+                  />
+                )}
               </div>
               {list.length > 1 && <IconButton label={`Leave out ${item.file.name}`} icon={Trash2} onClick={() => setList(list.toSpliced(index, 1))} />}
             </li>
@@ -70,7 +76,8 @@ export function SendFiles({ files, chat, deliver, onClose }: { files: File[]; ch
 
 /** Reads the position out of a Google Maps link, or two numbers. */
 function readPlace(text: string) {
-  const match = text.match(/@(-?\d+\.\d+),(-?\d+\.\d+)/) ?? text.match(/[?&](?:q|ll|query|destination)=(-?\d+\.\d+)(?:,|%2C)\s*(-?\d+\.\d+)/i) ?? text.match(/^\s*(-?\d+(?:\.\d+)?)\s*[, ]\s*(-?\d+(?:\.\d+)?)\s*$/);
+  // A long link names the place itself (!3d, !4d) as well as the middle of the map (@).
+  const match = text.match(/!3d(-?\d+\.\d+)!4d(-?\d+\.\d+)/) ?? text.match(/@(-?\d+\.\d+),(-?\d+\.\d+)/) ?? text.match(/[?&](?:q|ll|query|destination)=(-?\d+\.\d+)(?:,|%2C)\s*(-?\d+\.\d+)/i) ?? text.match(/^\s*(-?\d+(?:\.\d+)?)\s*[, ]\s*(-?\d+(?:\.\d+)?)\s*$/);
   if (!match) return null;
   const [latitude, longitude] = [Number(match[1]), Number(match[2])];
   return Math.abs(latitude) <= 90 && Math.abs(longitude) <= 180 ? { latitude, longitude } : null;
@@ -87,18 +94,21 @@ export function SendLocation({ chat, onClose, deliver }: PanelProps & { deliver:
     await deliver({ type: 'location', ...place, name: name.trim(), address: address.trim() });
     onClose();
   });
-  const locate = () =>
-    navigator.geolocation?.getCurrentPosition(
-      ({ coords }) => setWhere(`${coords.latitude.toFixed(6)}, ${coords.longitude.toFixed(6)}`),
-      () => toast('Your browser did not share your location. Allow it for this page, or paste a link from Google Maps.', 'bad'),
-    );
+  const [locate, locating] = useAction(async () => {
+    const { coords } = await new Promise<GeolocationPosition>((done, failed) => {
+      const unknown = () => failed(new Error('Your browser did not share your location. Allow it for this page, or paste a link from Google Maps.'));
+      if (navigator.geolocation) navigator.geolocation.getCurrentPosition(done, unknown, { enableHighAccuracy: true, timeout: 20_000 });
+      else unknown();
+    });
+    setWhere(`${coords.latitude.toFixed(6)}, ${coords.longitude.toFixed(6)}`);
+  });
   return (
     <Dialog title="Send a location" onClose={onClose} onSubmit={send} footer={<Button kind="primary" type="submit" icon={ArrowUp} busy={busy}>Send to {firstName(chat.contact.name)}</Button>}>
       <div className="form">
         <Field label="Where is it?" hint={where && !place ? 'That link does not contain a position. In Google Maps, open the place, then copy the long address from your browser.' : 'Paste a Google Maps link, or use the button if you are there now.'}>
           <Input value={where} onChange={(event) => setWhere(event.target.value)} autoFocus />
         </Field>
-        <Button icon={LocateFixed} onClick={locate}>Use where I am now</Button>
+        <Button icon={LocateFixed} busy={locating} onClick={() => locate()}>Use where I am now</Button>
         <Field label="Name of the place" optional><Input value={name} onChange={(event) => setName(event.target.value)} maxLength={100} /></Field>
         <Field label="Address" optional><Input value={address} onChange={(event) => setAddress(event.target.value)} maxLength={300} /></Field>
       </div>
@@ -112,7 +122,7 @@ export function SendContact({ chat, onClose, deliver }: PanelProps & { deliver: 
   const [person, setPerson] = useState({ name: '', phone: '', email: '', company: '' });
   const set = (key: keyof typeof person) => (event: React.ChangeEvent<HTMLInputElement>) => setPerson({ ...person, [key]: event.target.value });
   const [send, busy] = useAction(async () => {
-    if (!person.name.trim() || person.phone.replace(/\D/g, '').length < 7) throw new Error('Enter a name and a phone number with its country code.');
+    if (!person.name.trim() || !person.phone.trim()) throw new Error('Enter a name and a phone number.');
     await deliver({ type: 'contacts', contacts: [person] });
     onClose();
   });

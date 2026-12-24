@@ -15,6 +15,13 @@ export function Thumb({ id, size = 44 }: { id: string | null; size?: number }) {
   return id ? <img className="thumb" src={mediaUrl(id)} alt="" width={size} height={size} loading="lazy" /> : <span className="thumb none" style={{ width: size, height: size }}><ShoppingBag aria-hidden /></span>;
 }
 
+/** What can be offered to this customer. The sample products are only there to practise with. */
+function useOffered({ contact }: PanelProps['chat'], q: string) {
+  const { practising } = useMe();
+  const { data } = useProducts(useDebounced(q.trim()));
+  return data?.filter((p) => p.active && (!p.practice || practising || contact.practice));
+}
+
 // ---- Product cards
 
 export function SendProducts({ chat, onClose }: PanelProps) {
@@ -23,8 +30,7 @@ export function SendProducts({ chat, onClose }: PanelProps) {
   const [q, setQ] = useState('');
   const [chosen, setChosen] = useState<string[]>([]);
   const [native, setNative] = useState(false);
-  const { data } = useProducts(useDebounced(q.trim()));
-  const list = data?.filter((p) => p.active) ?? [];
+  const list = useOffered(chat, q);
   const toggle = (id: string) => setChosen(chosen.includes(id) ? chosen.filter((c) => c !== id) : chosen.length < 10 ? [...chosen, id] : (toast('Send up to 10 products at a time.', 'bad'), chosen));
   const [send, busy] = useAction(async () => {
     await post(`/conversations/${chat.id}/products`, { ids: chosen, native });
@@ -39,12 +45,12 @@ export function SendProducts({ chat, onClose }: PanelProps) {
       <p className="hint">{firstName(chat.contact.name)} gets a card with a photo, the price and a “Buy now” button. The order is taken in the chat.</p>
       <Input type="search" value={q} onChange={(event) => setQ(event.target.value)} placeholder="Search products" aria-label="Search products" autoFocus />
       <div className="picker">
-        {!data ? <Loading /> : list.map((p) => (
+        {!list ? <Loading /> : list.map((p) => (
           <button key={p.id} type="button" className={cx('pick-row', chosen.includes(p.id) && 'on')} aria-pressed={chosen.includes(p.id)} onClick={() => toggle(p.id)}>
             <Thumb id={p.image} /><span><strong>{p.name}</strong><small>{priceLine(p, currency)}</small></span><i aria-hidden><Check /></i>
           </button>
         ))}
-        {data && !list.length && <Empty icon={ShoppingBag} title="No products found" />}
+        {list?.length === 0 && <Empty icon={ShoppingBag} title="No products found" />}
       </div>
       {settings?.whatsapp.catalogId && <CheckBox checked={native} onChange={setNative}>Send from your Meta catalog, so they can use the cart inside WhatsApp</CheckBox>}
     </Dialog>
@@ -61,7 +67,7 @@ export function CreateOrder({ chat, onClose, onDone }: PanelProps & { onDone?: (
   const [q, setQ] = useState('');
   const [items, setItems] = useState<Wanted[]>([]);
   const [form, setForm] = useState({ address: contact.address, note: '', coupon: '', paymentMethod: '' });
-  const { data: products } = useProducts(useDebounced(q.trim()));
+  const offered = useOffered(chat, q);
   const { data: shop } = useQuery({ queryKey: ['shop-info'], queryFn: () => get<{ payments: { id: string; label: string; hint: string }[] }>('/shop') });
   const coupon = useDebounced(form.coupon.trim(), 400);
   const { data: quote } = useQuery({
@@ -80,12 +86,12 @@ export function CreateOrder({ chat, onClose, onDone }: PanelProps & { onDone?: (
   const [create, busy] = useAction(async () => {
     if (!items.length) throw new Error('Add a product first.');
     if (form.address.trim().length < 8) throw new Error('Add the delivery address.');
-    const order = await post<Order>(`/conversations/${chat.id}/orders`, { items, coupon, note: form.note, paymentMethod: method, address: { text: form.address, name: contact.name } });
+    const order = await post<Order>(`/conversations/${chat.id}/orders`, { items, coupon, total: quote?.total, note: form.note, paymentMethod: method, address: { text: form.address, name: contact.name } });
     toast(`Order ${order.label} created`);
     onDone?.(order);
     onClose();
   });
-  const list = products?.filter((p) => p.active && p.stock !== 0) ?? [];
+  const list = offered?.filter((p) => p.stock !== 0) ?? [];
   return (
     <Dialog
       title={`New order for ${contact.name}`}

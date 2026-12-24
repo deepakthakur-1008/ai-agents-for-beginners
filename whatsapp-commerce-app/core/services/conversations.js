@@ -1,4 +1,4 @@
-import { DAY } from '../lib/time.js';
+import { DAY, HOUR } from '../lib/time.js';
 import { clip, fail, newId, notFound, parseJson } from '../lib/util.js';
 import { previewText } from '../whatsapp/message.js';
 
@@ -62,6 +62,14 @@ export function conversationService({ db, now, emit, contacts, settings, api, me
     db.run('UPDATE conversations SET last_message_id = ?, last_message_at = coalesce(?, last_message_at) WHERE id = ?', last?.id ?? null, last?.created_at ?? null, id);
   }
 
+  /** A person answered, so nobody is waiting any more, and the automatic replies stay out of it for a while. */
+  function takeOver(id, at = now()) {
+    db.run(
+      'UPDATE conversations SET last_agent_at = ?, needs_human = 0, unread = 0, bot_paused_until = max(coalesce(bot_paused_until, 0), ?) WHERE id = ?',
+      at, at + HOUR, id,
+    );
+  }
+
   /** Photos, voice messages, documents and call recordings that belong to these chats. */
   function filesIn(where, ...params) {
     return db
@@ -92,6 +100,7 @@ export function conversationService({ db, now, emit, contacts, settings, api, me
     windowEnd,
     changed,
     findLast,
+    takeOver,
     filesIn,
 
     list({ filter = 'all', label = '', q = '', limit = 60, offset = 0 }, user) {

@@ -82,7 +82,7 @@ export function SendInteractive({ chat, onClose, deliver }: PanelProps & { deliv
                 {rows.map((row, index) => (
                   <div key={index} className="with-remove">
                     <Input aria-label={`Choice ${index + 1}`} placeholder={`Choice ${index + 1}`} maxLength={24} value={row.title} onChange={(event) => setRows(rows.with(index, { ...row, title: event.target.value }))} />
-                    <Input aria-label={`More about choice ${index + 1}`} placeholder="More about it (optional)" maxLength={72} value={row.description} onChange={(event) => setRows(rows.with(index, { ...row, description: event.target.value }))} />
+                    <Input aria-label={`More about choice ${index + 1}`} placeholder="More (optional)" maxLength={72} value={row.description} onChange={(event) => setRows(rows.with(index, { ...row, description: event.target.value }))} />
                     {rows.length > 1 && <IconButton label="Remove" icon={Trash2} onClick={() => setRows(rows.toSpliced(index, 1))} />}
                   </div>
                 ))}

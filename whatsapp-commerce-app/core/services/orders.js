@@ -233,13 +233,14 @@ export function orderService({ db, now, emit, settings, api, practising, contact
       };
     },
 
-    /** Places an order. Prices and stock are checked again here, whatever the browser says. */
-    async create({ contactId, items, coupon, address, note, paymentMethod, source, cartId, practice = false, by = null }) {
+    /** Places an order. Prices and stock are checked again here, whatever the browser says. `total` is what the customer was shown. */
+    async create({ contactId, items, coupon, total, address, note, paymentMethod, source, cartId, practice = false, by = null }) {
       const demo = practice || Boolean(contacts.row(contactId).demo);
       const quote = carts.quote({ items, coupon, practice: demo });
       if (!quote.lines.length) fail('Your cart is empty.');
       if (quote.problems.length) fail(quote.problems.join(' '), { code: 'cart_changed' });
       if (coupon && quote.couponProblem) fail(quote.couponProblem, { code: 'cart_changed' });
+      if (total !== undefined && total !== quote.total) fail(`The total has changed to ${carts.money(quote.total)}. Please check it before you order.`, { code: 'cart_changed' });
       if (!payments.methods({ practice: demo }).some((m) => m.id === paymentMethod)) fail('Choose how you want to pay.');
       const where = readAddress(address);
       const id = newId('ord');

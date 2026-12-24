@@ -38,6 +38,55 @@ test('asking for a person flags the chat, and general replies stay quiet after t
   assert.equal((await world.api('GET', '/conversations?filter=waiting')).conversations.length, 0);
 });
 
+test('once a person has joined a checkout, what the customer types is for them', async () => {
+  const world = await createWorld({ sample: true });
+  const [vase] = await world.visitor('GET', '/shop/products?q=vase');
+  await world.says(`/shop/p/${vase.slug}`);
+  await world.taps('Buy now');
+  assert.match((await world.taps('Checkout')).content.text, /Where should we deliver/);
+  const { conversationId } = world.last();
+  await world.api('POST', `/conversations/${conversationId}/messages`, { message: { type: 'text', text: 'We also have it in green.' } });
+  const answer = await world.says('Oh nice, then I would like the green one please');
+  assert.equal(answer.direction, 'in', 'this is not an address');
+  assert.ok((await world.api('GET', '/conversations?filter=waiting')).conversations.some((c) => c.id === conversationId));
+  await world.pass(2 * HOUR);
+  assert.match((await world.says('12 Lake View Road, Flat 4, Pune 411001')).content.text, /Choose how to pay/, 'the order can still be finished afterwards');
+});
+
+test('a message the customer deleted cannot be sent on to others', async () => {
+  const world = await createWorld();
+  await world.says('My card number is 1234');
+  const { id, wamid, conversationId } = world.thread().find((m) => m.direction === 'in');
+  world.core.messages.revoke({ target: wamid });
+  await assert.rejects(world.api('POST', `/messages/${id}/forward`, { to: [conversationId] }), /deleted this message/);
+});
+
+test('files WhatsApp does not take are explained before they are sent', async () => {
+  const { core, customer, api, says, last } = await createWorld();
+  const file = (text, mime, filename) => core.media.upload(new TextEncoder().encode(text), { mime, filename });
+  await assert.rejects(file('PK\u0003\u0004', 'application/zip', 'photos.zip'), /does not take this kind of file/);
+  await assert.rejects(file('\0\0\0 ftypheic', 'image/heic', 'photo.heic'), /does not take this kind of file/);
+  assert.equal((await file('name,phone', 'text/csv', 'list.csv')).kind, 'document');
+  // Without Office installed, a browser does not know what a Word file is.
+  assert.equal((await file('PK\u0003\u0004', '', 'Offer.docx')).kind, 'document');
+  // A customer may send anything. Passing it on is where it stops.
+  await says('Hi');
+  const id = core.messages.seed({ conversation: core.conversations.ensure(customer.id), direction: 'in', message: { type: 'document', media: await core.media.save(new Uint8Array([80, 75, 3, 4]), { mime: 'application/zip', filename: 'a.zip' }), filename: 'a.zip' }, at: core.db.get('SELECT max(created_at) AS at FROM messages').at });
+  const [sent] = await api('POST', `/messages/${id}/forward`, { to: [last().conversationId] });
+  assert.equal(sent.status, 'failed');
+  assert.match(sent.error.message, /does not take this kind of file/);
+});
+
+test('a contact card always carries a complete phone number', async () => {
+  const world = await createWorld();
+  await world.says('Hello');
+  const { id } = world.core.conversations.ensure(world.customer.id);
+  const share = (phone) => world.api('POST', `/conversations/${id}/messages`, { message: { type: 'contacts', contacts: [{ name: 'Ravi Courier', phone }] } });
+  await share('98200 11223');
+  assert.equal(world.last().content.contacts[0].phone, '+91 98200 11223');
+  await assert.rejects(share('12'), /does not look right/);
+});
+
 test('free-form replies are refused after 24 hours, templates are not', async () => {
   const world = await createWorld();
   await world.says('Hi');

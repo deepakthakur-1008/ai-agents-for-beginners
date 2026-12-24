@@ -27,8 +27,6 @@
 .with-preview > .form > section + section { padding-top: 18px; border-top: 1px solid var(--line); }
 .reach { flex: 1; display: flex; align-items: center; gap: 8px; }
 .reach svg { width: 19px; height: 19px; color: var(--ink-3); }
-.photo-pick { display: flex; align-items: center; gap: 12px; }
-.photo-pick img { width: 96px; height: 64px; border-radius: 10px; object-fit: cover; }
 .label-picks { display: flex; flex-wrap: wrap; gap: 8px; }
 .label-picks button { padding: 7px 12px; border: 1px solid var(--line); border-radius: 99px; background: none; }
 .label-picks [aria-pressed='true'] { border-color: var(--primary); background: var(--primary-soft); }

@@ -32,7 +32,7 @@ export function App() {
             <Route path="/orders"><MyOrders /></Route>
             <Route path="/privacy"><PrivacyPage /></Route>
             <Route path="/returns"><ReturnsPage /></Route>
-            <Route><Empty icon={Store} title="There is nothing here" action={<Link className="btn primary" href="/">Go to the shop</Link>}>The address may be old or have a typing mistake.</Empty></Route>
+            <Route><Empty page icon={Store} title="There is nothing here" action={<Link className="btn primary" href="/">Go to the shop</Link>}>The address may be old or have a typing mistake.</Empty></Route>
           </Switch>
         </Frame>
       </Router>
@@ -64,12 +64,18 @@ function Frame({ children }: { children: ReactNode }) {
   const hasChat = /^\/(cart|checkout|p\/|order\/)/.test(path);
   return (
     <>
-      {shop.practice && <p className="strip practice"><span>This shop is practising. Try everything, nothing here is real yet.</span> <a href="/admin">Go to ChatShop</a></p>}
-      {shop.paused && <p className="strip">We are taking a short break. You can look around, but not order.</p>}
+      {(shop.practice || shop.paused) && (
+        <aside aria-label="Good to know">
+          {shop.practice && <p className="strip practice"><span>This shop is practising. Try everything, nothing here is real yet.</span> <a href="/admin">Go to ChatShop</a></p>}
+          {shop.paused && <p className="strip">We are taking a short break. You can look around, but not order.</p>}
+        </aside>
+      )}
       <Header />
       <main ref={main} tabIndex={-1}>{children}</main>
       <Footer />
-      {shop.chat && !hasChat && <a className="chat-button" href={shop.chat} target="_blank" rel="noopener"><MessageCircle aria-hidden /><span>Chat on WhatsApp</span></a>}
+      {shop.chat && !hasChat && (
+        <aside aria-label="Contact"><a className="chat-button" href={shop.chat} target="_blank" rel="noopener"><MessageCircle aria-hidden /><span>Chat on WhatsApp</span></a></aside>
+      )}
     </>
   );
 }

@@ -62,38 +62,49 @@ export function Thread({ handle, messages, side, statusOf, authorOf, menuOf, new
     setLoading(false);
   };
 
+  // Each day is a block of its own, so that the next date pushes the one at the top away.
+  const days: { label: string; messages: Message[] }[] = [];
+  for (const message of messages) {
+    const label = new Date(message.at).toDateString();
+    if (days.at(-1)?.label === label) days.at(-1)!.messages.push(message);
+    else days.push({ label, messages: [message] });
+  }
+
   return (
     <div className="thread wall">
       <div ref={box} className="thread-scroll" onScroll={onScroll} role="log" aria-label="Messages" tabIndex={0}>
         <div className="thread-list">
           {loading && <div className="loading"><LoaderCircle className="spin" aria-label="Loading older messages" /></div>}
           {!more && top}
-          {messages.map((message, index) => {
-            const before = messages[index - 1];
-            const newDay = !before || new Date(before.at).toDateString() !== new Date(message.at).toDateString();
-            const grouped = !newDay && before && before.id !== newFrom && message.id !== newFrom && sideOf(before) === sideOf(message) && message.at - before.at < GROUP;
-            const mine = message.direction === own;
-            return (
-              <Fragment key={message.id}>
-                {newDay && <div className="day"><span>{dayLabel(message.at)}</span></div>}
-                {message.id === newFrom && <div className="new-line">{newCount === 1 ? '1 new message' : `${newCount} new messages`}</div>}
-                {message.direction === 'system' ? (
-                  <div className="system-line" data-message={message.id}><span>{message.content.text}</span></div>
-                ) : (
-                  <Bubble
-                    message={message}
-                    mine={mine}
-                    grouped={Boolean(grouped)}
-                    status={mine ? (statusOf ? statusOf(message) : message.status) : null}
-                    author={authorOf?.(message)}
-                    menu={menuOf?.(message)}
-                    {...parts}
-                    onJump={parts.onJump ?? show}
-                  />
-                )}
-              </Fragment>
-            );
-          })}
+          {days.map((day) => (
+            <div key={day.label}>
+              <div className="day"><span>{dayLabel(day.messages[0]!.at)}</span></div>
+              {day.messages.map((message, index) => {
+                const before = day.messages[index - 1];
+                const grouped = before && before.id !== newFrom && message.id !== newFrom && sideOf(before) === sideOf(message) && message.at - before.at < GROUP;
+                const mine = message.direction === own;
+                return (
+                  <Fragment key={message.id}>
+                    {message.id === newFrom && <div className="new-line">{newCount === 1 ? '1 new message' : `${newCount} new messages`}</div>}
+                    {message.direction === 'system' ? (
+                      <div className="system-line" data-message={message.id}><span>{message.content.text}</span></div>
+                    ) : (
+                      <Bubble
+                        message={message}
+                        mine={mine}
+                        grouped={Boolean(grouped)}
+                        status={mine ? (statusOf ? statusOf(message) : message.status) : null}
+                        author={authorOf?.(message)}
+                        menu={menuOf?.(message)}
+                        {...parts}
+                        onJump={parts.onJump ?? show}
+                      />
+                    )}
+                  </Fragment>
+                );
+              })}
+            </div>
+          ))}
           {children}
         </div>
       </div>

@@ -32,7 +32,7 @@ export function CartPage() {
     return (
       <div className="in">
         <Notes list={notes} />
-        <Empty icon={ShoppingCart} title="Your cart is empty" action={<Link className="btn primary" href="/">See what we sell</Link>} />
+        <Empty page icon={ShoppingCart} title="Your cart is empty" action={<Link className="btn primary" href="/">See what we sell</Link>} />
       </div>
     );
   }

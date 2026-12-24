@@ -37,6 +37,76 @@ test('a website cart carries over into the chat', async () => {
   assert.ok(world.choices().some((c) => c.title === 'Checkout'));
 });
 
+/** The practice customer orders one lamp in the chat, up to the question how to pay. */
+async function untilPayment(world, code) {
+  const lamp = await find(world, 'lamp');
+  const { chat } = await world.visitor('POST', '/shop/cart', { items: [{ productId: lamp.id, quantity: 1 }], coupon: code });
+  await world.says(decodeURIComponent(new URL(chat, 'https://x').searchParams.get('text')));
+  await world.taps('Checkout');
+  await world.says('12 Lake View Road, Flat 4, Pune 411001');
+  return lamp;
+}
+
+test('a discount code that stops working never blocks an order in the chat', async () => {
+  const world = await createWorld({ sample: true });
+  const lamp = await untilPayment(world, 'WELCOME10');
+  const newest = async () => (await world.api('GET', '/orders')).orders[0];
+  const before = await newest();
+  assert.match(world.last().content.text, /WELCOME10/);
+  world.core.db.run("UPDATE coupons SET expires_at = ? WHERE code = 'WELCOME10'", world.now() - 1);
+  const changed = await world.taps('Cash on delivery');
+  assert.match(changed.content.text, /Code WELCOME10: That code has expired/, 'the customer hears why the total is higher');
+  assert.equal((await newest()).id, before.id, 'nobody is charged a total they have not seen');
+  await world.taps('Checkout');
+  await world.says('12 Lake View Road, Flat 4, Pune 411001');
+  assert.match((await world.taps('Cash on delivery')).content.text, /Your order #\d+ is confirmed/);
+  assert.equal((await newest()).total, lamp.price);
+});
+
+test('a price that changes during a checkout is shown before anyone orders', async () => {
+  const world = await createWorld({ sample: true });
+  const lamp = await untilPayment(world);
+  await world.api('PATCH', `/products/${lamp.id}`, { price: lamp.price + 10000 });
+  assert.match((await world.taps('Cash on delivery')).content.text, /Something changed just now/);
+  const order = { ...shopper, items: [{ productId: lamp.id, quantity: 1 }], paymentMethod: 'cod' };
+  await assert.rejects(world.visitor('POST', '/shop/orders', { ...order, total: lamp.price }), { code: 'cart_changed', message: /The total has changed to/ });
+  await world.visitor('POST', '/shop/orders', { ...order, total: lamp.price + 10000 });
+});
+
+test('what sold out leaves the cart, so the rest can still be ordered in the chat', async () => {
+  const world = await createWorld({ sample: true });
+  const [lamp, vase] = [await find(world, 'lamp'), await find(world, 'vase')];
+  const items = [lamp, vase].map((p) => ({ productId: p.id, quantity: 1 }));
+  const { chat } = await world.visitor('POST', '/shop/cart', { items });
+  await world.says(decodeURIComponent(new URL(chat, 'https://x').searchParams.get('text')));
+  await world.api('PATCH', `/products/${vase.id}`, { stock: 0 });
+  const left = await world.taps('Checkout');
+  assert.match(left.content.text, /Blue stoneware vase/);
+  assert.match(left.content.text, /1 × Brass table lamp/);
+  await world.taps('Checkout');
+  assert.match((await world.says('12 Lake View Road, Flat 4, Pune 411001')).content.text, /Choose how to pay/);
+});
+
+test('a cart from the catalog inside WhatsApp asks for the size or colour it is missing', async () => {
+  const world = await createWorld({ sample: true });
+  const cushion = (await world.api('GET', '/products')).find((p) => p.name.includes('cushion'));
+  world.core.practice.act(world.customer, { type: 'order', items: [{ sku: cushion.sku, quantity: 2, price: 599, currency: 'INR' }] });
+  await world.pass(5000);
+  assert.match(world.last().content.text, /Which colour would you like for Linen cushion cover/);
+  assert.match((await world.taps('Olive')).content.text, /2 × Linen cushion cover \(Olive\)/);
+});
+
+test('typing a discount code in the chat puts it in the cart', async () => {
+  const world = await createWorld({ sample: true });
+  assert.match((await world.says('welcome10')).content.text, /WELCOME10 gives you/);
+  const lamp = await find(world, 'lamp');
+  const { chat } = await world.visitor('POST', '/shop/cart', { items: [{ productId: lamp.id, quantity: 1 }] });
+  await world.says(decodeURIComponent(new URL(chat, 'https://x').searchParams.get('text')));
+  assert.match((await world.says('Use code WELCOME10')).content.text, /WELCOME10/);
+  const cart = world.core.carts.openFor(world.customer.id);
+  assert.equal(world.core.carts.view(cart).discount, Math.round(lamp.price / 10));
+});
+
 test('prices, stock and coupons are decided by the server', async () => {
   const world = await createWorld({ sample: true });
   const mugs = await find(world, 'mug');
@@ -157,6 +227,16 @@ test('an abandoned cart gets one reminder, and only with permission', async () =
   await world.pass(5 * HOUR);
   assert.equal(world.thread(uma).length, 1);
   assert.equal(world.core.contacts.byPhone('447700900777'), undefined, 'a number typed without agreeing is not kept');
+});
+
+test('a code promised in a reminder is already in the cart', async () => {
+  const world = await createWorld({ sample: true });
+  await world.api('PATCH', '/settings/automations', { cart: { coupon: 'WELCOME10' } });
+  const lamp = await find(world, 'lamp');
+  const { code } = await world.visitor('POST', '/shop/cart', { items: [{ productId: lamp.id, quantity: 1 }], name: 'Uma', phone: '+44 7700 900888', marketing: true });
+  await world.pass(61 * MINUTE);
+  assert.match(world.last(world.core.contacts.byPhone('447700900888')).content.text, /WELCOME10/);
+  assert.equal((await world.visitor('GET', `/shop/cart/${code}`)).coupon, 'WELCOME10');
 });
 
 test('a happy or unhappy rating after delivery', async () => {

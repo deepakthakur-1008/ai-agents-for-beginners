@@ -36,7 +36,7 @@ export function OrderPage({ token }: { token: string }) {
   useTitle(order && `Order ${order.label}`);
   if (error && !order) {
     return error instanceof ApiError && error.status === 404
-      ? <div className="in"><Empty icon={PackageX} title="We cannot find that order" action={<Link className="btn" href="/orders">My orders</Link>}>Check that you copied the whole link.</Empty></div>
+      ? <div className="in"><Empty page icon={PackageX} title="We cannot find that order" action={<Link className="btn" href="/orders">My orders</Link>}>Check that you copied the whole link.</Empty></div>
       : <div className="in"><Problem error={error} retry={() => void refetch()} /></div>;
   }
   if (!order) return <Loading />;

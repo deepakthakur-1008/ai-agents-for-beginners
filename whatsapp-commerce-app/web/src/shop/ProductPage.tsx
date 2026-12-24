@@ -37,7 +37,7 @@ export function ProductPage({ slug }: { slug: string }) {
 
   if (error && !product) {
     return error instanceof ApiError && error.status === 404
-      ? <div className="in"><Empty icon={ShoppingCart} title="This product is no longer for sale" action={<Link className="btn primary" href="/">See what else we have</Link>} /></div>
+      ? <div className="in"><Empty page icon={ShoppingCart} title="This product is no longer for sale" action={<Link className="btn primary" href="/">See what else we have</Link>} /></div>
       : <div className="in"><Problem error={error} retry={() => void refetch()} /></div>;
   }
   if (!product) return <Loading />;
