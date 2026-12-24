@@ -3,7 +3,7 @@ import { CalendarClock, CircleStop, Megaphone, Plus, Send } from 'lucide-react';
 import { useState } from 'react';
 import { Link, useLocation } from 'wouter';
 import { get, post } from '../../lib/api';
-import { count, dateTime, plural } from '../../lib/format';
+import { count, dateTime, plural, timeOf } from '../../lib/format';
 import type { Campaign } from '../../lib/types';
 import { Button, Dialog, Empty, Pending, Pill, ask, toast, toastError } from '../../ui/kit';
 import { Preview } from '../chats/SendInteractive';
@@ -91,6 +91,7 @@ function BroadcastDetails({ id, onClose }: { id: string; onClose: () => void }) 
             ))}
           </dl>
         )}
+        {c.pausedUntil && <p className="hint">WhatsApp asked to send more slowly. The next messages go out at {timeOf(c.pausedUntil)}, and you do not have to do anything.</p>}
         {(r.failed > 0 || r.skipped > 0) && <p className="hint">{[r.failed > 0 && `${plural(r.failed, 'message')} could not be sent`, r.skipped > 0 && `${plural(r.skipped, 'person', 'people')} left out because they stopped agreeing`].filter(Boolean).join(', ')}.</p>}
         {preview && <Preview message={preview} />}
         <section>

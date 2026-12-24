@@ -2,7 +2,7 @@ import { MetaError } from '../whatsapp/cloud.js';
 import { formatPhone } from '../lib/places.js';
 import { fail, newDigits, newToken, oneLine } from '../lib/util.js';
 
-export const WEBHOOK_FIELDS = [
+const WEBHOOK_FIELDS = [
   'messages',
   'message_template_status_update',
   'template_category_update',

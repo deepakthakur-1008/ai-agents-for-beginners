@@ -9,7 +9,7 @@ import './kit.css';
 export const cx = (...names: (string | false | null | undefined)[]) => names.filter(Boolean).join(' ');
 
 /** React's own autoFocus comes too early for a dialog that still has to open, so this marks where the focus belongs. */
-export const focusMark = (wanted?: boolean) => (wanted ? { 'data-focus': '' } : null);
+const focusMark = (wanted?: boolean) => (wanted ? { 'data-focus': '' } : null);
 
 // ---- Buttons
 

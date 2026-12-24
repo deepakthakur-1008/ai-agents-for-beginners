@@ -1,5 +1,5 @@
 /** Reads a table saved from Excel, Google Sheets or Google Contacts. */
-export function parseCsv(text: string): string[][] {
+function parseCsv(text: string): string[][] {
   const plain = text.replace(/^\uFEFF/, '');
   const first = plain.slice(0, plain.indexOf('\n') + 1 || undefined);
   const separator = [',', ';', '\t'].sort((a, b) => first.split(b).length - first.split(a).length)[0]!;

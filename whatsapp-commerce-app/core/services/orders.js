@@ -3,7 +3,7 @@ import { formatPhone, normalizePhone } from '../lib/places.js';
 import { HOUR } from '../lib/time.js';
 import { clean, clip, fail, isHttpUrl, newId, newToken, notFound, oneLine, parseJson } from '../lib/util.js';
 
-export const STATUSES = ['new', 'confirmed', 'packed', 'shipped', 'delivered', 'cancelled'];
+const STATUSES = ['new', 'confirmed', 'packed', 'shipped', 'delivered', 'cancelled'];
 
 /** How a customer is told where their order is: "Your order is ..." */
 export const STATUS_TEXT = {

@@ -3,7 +3,7 @@ import { upload } from './api';
 const LARGEST_SIDE = 1600;
 
 /** WhatsApp only takes JPG and PNG photos up to 5 MB, so anything else is converted first. */
-export async function toPhoto(file: File): Promise<Blob> {
+async function toPhoto(file: File): Promise<Blob> {
   let picture: ImageBitmap;
   try {
     picture = await createImageBitmap(file, { imageOrientation: 'from-image' });

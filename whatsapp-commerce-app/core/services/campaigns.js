@@ -4,11 +4,17 @@ import { fail, newId, notFound, oneLine, parseJson } from '../lib/util.js';
 import { BOUGHT } from './contacts.js';
 
 const BATCH = 20;
+const SHORTEST_BREAK = 10_000;
+const LONGEST_BREAK = 15 * MINUTE;
+const TOO_MANY_TO_ONE_PERSON = 131056;
 
 export function campaignService({ db, now, emit, api, settings, contacts, templates, messages, log }) {
   const row = (id) => db.get('SELECT * FROM campaigns WHERE id = ?', id) ?? notFound('That broadcast');
   const changed = (id) => emit('campaign.changed', { id });
   let running = false;
+  // When WhatsApp says that it is too much, everything waits. Each break in a row is twice as long as the last.
+  let pause = 0;
+  let resumeAt = 0;
 
   /** Everyone who may receive this broadcast. Offers only ever go to people who said yes to them. */
   function audience({ type = 'everyone', labels = [], contacts: chosen = [] }, category, practice = api().mode === 'demo') {
@@ -68,6 +74,7 @@ export function campaignService({ db, now, emit, api, settings, contacts, templa
       variables: parseJson(campaign.variables, {}),
       audience: parseJson(campaign.audience, {}),
       practice: isPractice(campaign.id),
+      pausedUntil: campaign.status === 'sending' && resumeAt > now() ? resumeAt : null,
       results: { ...Object.fromEntries(Object.entries(totals).map(([key, value]) => [key, value ?? 0])), replied },
     };
   }
@@ -97,8 +104,8 @@ export function campaignService({ db, now, emit, api, settings, contacts, templa
       if (sent.status !== 'failed') return mark('sent', { messageId: sent.id });
       if (sent.error?.retry && sent.error.code) {
         messages.discard(sent.id);
-        mark('waiting');
-        return 'slow down';
+        mark('waiting', { error: sent.error.message });
+        return sent.error.code === TOO_MANY_TO_ONE_PERSON ? 'later' : 'slow down';
       }
       mark('failed', { messageId: sent.id, error: sent.error?.message });
       return [190, 131031, 131042, 131048, 132001, 132015, 132016].includes(sent.error?.code) ? 'stop' : undefined;
@@ -181,15 +188,19 @@ export function campaignService({ db, now, emit, api, settings, contacts, templa
 
     /** Called every second or so. Sends the next few messages of whatever is due. */
     async work() {
-      if (running) return;
+      if (running || now() < resumeAt) return;
       running = true;
       try {
         db.run("UPDATE campaigns SET status = 'sending' WHERE status = 'scheduled' AND scheduled_at <= ?", now());
         for (const campaign of db.all("SELECT * FROM campaigns WHERE status = 'sending'")) {
           if (!campaign.started_at) db.run('UPDATE campaigns SET started_at = ? WHERE id = ?', now(), campaign.id);
           const template = db.get('SELECT * FROM templates WHERE id = ?', campaign.template_id);
-          const waiting = db.all("SELECT contact_id FROM campaign_recipients WHERE campaign_id = ? AND status = 'waiting' LIMIT ?", campaign.id, BATCH);
+          // Whoever was put off comes last, so nobody holds up the others.
+          const waiting = db.all("SELECT contact_id FROM campaign_recipients WHERE campaign_id = ? AND status = 'waiting' ORDER BY error IS NOT NULL, rowid LIMIT ?", campaign.id, BATCH);
           const results = template ? await Promise.all(waiting.map((r) => sendOne(campaign, template, r.contact_id))) : [];
+          const tooFast = results.includes('slow down') || (results.length > 0 && results.every((result) => result === 'later'));
+          pause = tooFast ? Math.min(Math.max(SHORTEST_BREAK, pause * 2), LONGEST_BREAK) : 0;
+          if (tooFast) resumeAt = now() + pause;
           const finish = (status) => db.run("UPDATE campaigns SET status = ?, finished_at = ? WHERE id = ? AND status = 'sending'", status, now(), campaign.id);
           if (results.includes('stop')) {
             finish('stopped');
@@ -198,6 +209,7 @@ export function campaignService({ db, now, emit, api, settings, contacts, templa
             finish('done');
           }
           changed(campaign.id);
+          if (tooFast) break;
         }
       } finally {
         running = false;
@@ -214,6 +226,7 @@ export function campaignService({ db, now, emit, api, settings, contacts, templa
 
     /** Switching between practice and real customers: a broadcast planned for one never goes to the other. */
     stopAll() {
+      pause = resumeAt = 0;
       db.run("UPDATE campaigns SET status = 'stopped', finished_at = ? WHERE status IN ('sending', 'scheduled')", now());
     },
 

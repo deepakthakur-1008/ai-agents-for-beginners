@@ -30,7 +30,7 @@ const PAY_WORDS = {
 };
 const FLOW_LIFE = 3 * HOUR;
 
-export const MENU = { products: 'Browse products', orders: 'Track my order', person: 'Talk to a person' };
+const MENU = { products: 'Browse products', orders: 'Track my order', person: 'Talk to a person' };
 
 /** What decide() gives back when only a person can answer. */
 const PERSON = Symbol('person');

@@ -301,8 +301,18 @@ test('a broadcast slows down when WhatsApp asks, and stops on a serious problem'
   assert.equal(first.results.total, 2, 'WhatsApp does not deliver offers to US numbers');
   meta.refuse = { code: 130429, message: 'Rate limit hit' };
   await world.core.tick();
-  assert.equal((await world.api('GET', `/campaigns/${first.id}`)).results.waiting, 1);
-  await world.core.tick();
+  const waits = async () => {
+    const { results, pausedUntil } = await world.api('GET', `/campaigns/${first.id}`);
+    return [results.waiting, pausedUntil && pausedUntil - world.now()];
+  };
+  assert.deepEqual(await waits(), [1, 10_000]);
+  await world.pass(9000);
+  assert.deepEqual(await waits(), [1, 1000], 'nothing goes out during the break');
+  meta.refuse = { code: 80007, message: 'Rate limit issues' };
+  await world.pass(1000);
+  assert.deepEqual(await waits(), [1, 20_000], 'the next break is longer');
+  await world.pass(20_000);
+  assert.deepEqual(await waits(), [0, null]);
   assert.equal((await world.api('GET', `/campaigns/${first.id}`)).results.sent, 2);
   const templateMessage = meta.sent().at(-1).template;
   assert.equal(templateMessage.components.find((c) => c.type === 'body').parameters[0].parameter_name, 'name');

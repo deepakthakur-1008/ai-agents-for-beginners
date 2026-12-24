@@ -48,7 +48,7 @@ export function wallClock(at, timezone) {
 }
 
 /** The moment a wall-clock time happens in a time zone. */
-export function fromWallClock({ year, month, day, hour = 0, minute = 0 }, timezone) {
+function fromWallClock({ year, month, day, hour = 0, minute = 0 }, timezone) {
   const guess = Date.UTC(year, month - 1, day, hour, minute);
   const offsetAt = (at) => {
     const w = wallClock(at, timezone);

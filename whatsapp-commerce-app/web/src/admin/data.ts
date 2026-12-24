@@ -10,7 +10,7 @@ import { toast } from '../ui/kit';
 
 export interface ThreadData { messages: Message[]; more: boolean }
 export interface Counts { unread: number; waiting: number; mine: number; archived: number }
-export interface ChatFilter { filter: string; label: string }
+interface ChatFilter { filter: string; label: string }
 
 const fetcher = <T>(path: string) => () => get<T>(path);
 

@@ -50,7 +50,7 @@ export interface Conversation {
 }
 export interface ConversationDetails extends Omit<Conversation, 'contact'> { contact: Contact }
 
-export type Direction = 'in' | 'out' | 'note' | 'system';
+type Direction = 'in' | 'out' | 'note' | 'system';
 
 export interface Choice { id: string; title: string; description?: string; type?: string; url?: string; phone?: string; code?: string }
 export interface Card { media: Id; text: string; label?: string; url?: string; buttons?: Choice[] }
@@ -98,7 +98,7 @@ export interface Content {
   basis?: Basis[];
 }
 
-export interface Basis { title: string; chat?: Id }
+interface Basis { title: string; chat?: Id }
 
 export interface Message {
   id: Id;
@@ -265,6 +265,8 @@ export interface Campaign {
   variables: Record<string, string>;
   audience: { type?: string; labels?: Id[]; contacts?: Id[] };
   practice: boolean;
+  /** WhatsApp asked to send more slowly, so the rest waits until then. */
+  pausedUntil: number | null;
   results: { total: number; waiting: number; skipped: number; sent: number; delivered: number; read: number; failed: number; replied: number };
   recipients?: { contactId: Id; conversationId: Id | null; name: string; status: string; reason: string }[];
 }

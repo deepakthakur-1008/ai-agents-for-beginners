@@ -7,7 +7,7 @@ import type { ShopStatus } from '../lib/types';
 import { Button, CheckBox, Dialog, Empty, Pending, ask, toast, useAction } from '../ui/kit';
 import { useMe, useProducts, useSettings } from './data';
 
-export const setShopStatus = (status: ShopStatus, more = {}) => post('/shop/status', { status, ...more });
+const setShopStatus = (status: ShopStatus, more = {}) => post('/shop/status', { status, ...more });
 
 /** Lets real customers in. It says what changes first, and what is still missing. */
 export function OpenShop({ onClose }: { onClose: () => void }) {

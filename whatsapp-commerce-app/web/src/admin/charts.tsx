@@ -20,7 +20,7 @@ function useWidth() {
 }
 
 /** Round numbers for the side of a chart: 0, 500, 1,000 and so on. */
-export function ticksFor(max: number, whole = false) {
+function ticksFor(max: number, whole = false) {
   if (max <= 0) return [0, 1];
   const rough = max / 3;
   const power = 10 ** Math.floor(Math.log10(rough));
