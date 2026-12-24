@@ -224,6 +224,7 @@ test('an answer typed in the WhatsApp Business app counts as an answer', async (
   world.core.webhook({ object: 'whatsapp_business_account', entry: [{ id: '222', changes: [{ field: 'smb_message_echoes', value: { messaging_product: 'whatsapp', metadata: { phone_number_id: '111' }, message_echoes: [echo] } }] }] });
   await world.pass();
   assert.equal(await waiting(), 0);
+  assert.equal((await world.api('GET', '/reports')).replyTime, 10_000);
   assert.equal(world.last(from(world)).sentBy, 'phone');
   const before = meta.sent().length;
   world.core.webhook(meta.incoming({ type: 'text', text: { body: 'Do you deliver on Sunday?' } }));
@@ -256,10 +257,13 @@ test('a refused message says why, and can be sent again', async () => {
   assert.equal(failed.status, 'failed');
   assert.equal(failed.error.retry, true);
   assert.ok(failed.error.message && !failed.error.message.includes('#130429'));
+  const waited = async () => (await world.api('GET', '/reports')).replyTime;
+  assert.equal(await waited(), null, 'what did not go out is no answer');
   const again = await world.api('POST', `/messages/${failed.id}/retry`);
   assert.equal(again.status, 'accepted');
   world.core.webhook(meta.status(again.wamid, 'failed', { errors: [{ code: 131026, title: 'Message undeliverable' }] }));
   assert.equal(world.last(from(world)).status, 'failed');
+  assert.equal(await waited(), null);
 });
 
 test('practice customers never receive real messages', async () => {

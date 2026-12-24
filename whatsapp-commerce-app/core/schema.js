@@ -39,13 +39,17 @@ const MIGRATIONS = [
     id TEXT PRIMARY KEY, contact_id TEXT NOT NULL UNIQUE REFERENCES contacts(id) ON DELETE CASCADE,
     last_message_id TEXT, last_message_at INTEGER, last_inbound_at INTEGER, last_agent_at INTEGER,
     unread INTEGER NOT NULL DEFAULT 0, pinned INTEGER NOT NULL DEFAULT 0, archived INTEGER NOT NULL DEFAULT 0,
-    muted INTEGER NOT NULL DEFAULT 0, needs_human INTEGER NOT NULL DEFAULT 0, assigned_to TEXT,
+    muted INTEGER NOT NULL DEFAULT 0, needs_human INTEGER NOT NULL DEFAULT 0, waiting_since INTEGER, assigned_to TEXT,
     bot_paused_until INTEGER, flow TEXT, referral TEXT, free_until INTEGER, away_sent_at INTEGER,
     ai_plan TEXT, -- when the AI will answer, while a question is open
     suggestion TEXT, -- the reply the AI thought of last, and the message it answers
     created_at INTEGER NOT NULL
   );
   CREATE INDEX conversations_recent ON conversations(archived, pinned DESC, last_message_at DESC);
+  -- A customer waits for a person from the message that nothing else could answer.
+  CREATE TRIGGER conversations_waiting AFTER UPDATE OF needs_human ON conversations WHEN new.needs_human != old.needs_human BEGIN
+    UPDATE conversations SET waiting_since = iif(new.needs_human, new.last_inbound_at, NULL) WHERE id = new.id;
+  END;
 
   CREATE TABLE messages (
     seq INTEGER PRIMARY KEY, id TEXT NOT NULL UNIQUE, conversation_id TEXT NOT NULL REFERENCES conversations(id) ON DELETE CASCADE,
@@ -53,12 +57,15 @@ const MIGRATIONS = [
     reply_to TEXT, status TEXT, error TEXT, sent_by TEXT, campaign_id TEXT, category TEXT, billable INTEGER,
     customer_reaction TEXT, our_reaction TEXT, starred INTEGER NOT NULL DEFAULT 0, hidden INTEGER NOT NULL DEFAULT 0,
     edited INTEGER NOT NULL DEFAULT 0, revoked INTEGER NOT NULL DEFAULT 0,
+    waited INTEGER, -- how long the customer had waited for this answer, in milliseconds
     studied INTEGER NOT NULL DEFAULT 0, -- the AI has looked at this answer for something to learn
     created_at INTEGER NOT NULL, sent_at INTEGER, delivered_at INTEGER, read_at INTEGER
   );
   CREATE INDEX messages_thread ON messages(conversation_id, created_at);
   CREATE INDEX messages_time ON messages(created_at);
   CREATE INDEX messages_campaign ON messages(campaign_id) WHERE campaign_id IS NOT NULL;
+  CREATE INDEX messages_starred ON messages(created_at) WHERE starred = 1;
+  CREATE INDEX messages_ai ON messages(created_at) WHERE sent_by = 'ai';
   -- The words of every message, to find how a question was answered before. Signs above and below letters belong to a word, as in Hindi.
   CREATE VIRTUAL TABLE message_words USING fts5(text, content = 'messages', content_rowid = 'seq', tokenize = "porter unicode61 remove_diacritics 2 categories 'L* N* Co M*'");
   CREATE TRIGGER message_words_added AFTER INSERT ON messages BEGIN

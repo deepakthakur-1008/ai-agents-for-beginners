@@ -451,7 +451,7 @@ export function createRoutes(core) {
     const real = (sql) => Boolean(db.get(sql));
     const store = settings.get('store');
     return [
-      { id: 'try', done: real("SELECT 1 FROM contacts c JOIN conversations v ON v.contact_id = c.id JOIN messages m ON m.conversation_id = v.id WHERE c.source = 'practice' AND m.direction = 'in' LIMIT 1") },
+      { id: 'try', done: real("SELECT 1 FROM contacts c JOIN conversations v ON v.contact_id = c.id WHERE c.source = 'practice' AND v.last_inbound_at IS NOT NULL") },
       { id: 'product', done: real('SELECT 1 FROM products WHERE demo = 0 LIMIT 1') },
       { id: 'store', done: ['address', 'about', 'returns'].some((key) => store[key] && !sampleTexts(store).includes(key)) },
       { id: 'payments', done: real("SELECT 1 FROM settings WHERE key = 'payments'") },

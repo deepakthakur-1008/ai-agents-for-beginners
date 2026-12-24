@@ -167,14 +167,19 @@ export async function loadSample(core) {
   // ---- Chats
   function chat(person, lines, extra = {}) {
     const conversation = conversations.ensure(people[person].id);
+    let asked = null;
     for (const [who, ago, content] of lines) {
       const message = typeof content === 'string' ? { type: 'text', text: content } : content;
       const at = now() - ago;
       const direction = who === 'in' ? 'in' : who === 'note' ? 'note' : 'out';
-      messages.seed({
+      const id = messages.seed({
         conversation, direction, at, by: who === 'me' || who === 'note' ? teamMember : who === 'bot' ? 'bot' : null,
         message: who === 'note' ? { type: 'note', text: content } : message, status: direction === 'out' ? 'read' : null,
       });
+      if (who === 'in') asked ??= at;
+      if (who !== 'me' || !asked) continue;
+      db.run('UPDATE messages SET waited = ? WHERE id = ?', at - asked, id);
+      asked = null;
     }
     const { unread = 0, pinned = false, needsHuman = false } = extra;
     db.run('UPDATE conversations SET unread = ?, pinned = ?, needs_human = ?, last_agent_at = ? WHERE id = ?', unread, pinned, needsHuman, lines.some(([w]) => w === 'me') ? now() - DAY : null, conversation.id);

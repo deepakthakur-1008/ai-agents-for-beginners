@@ -87,7 +87,7 @@ export function callService({ db, now, emit, api, settings, alerts, contacts, co
     const call = row(id);
     if (status === 'active') {
       // Talking to someone counts as answering them, and the automatic replies should not cut in afterwards.
-      conversations.takeOver(call.conversation_id);
+      conversations.takeOver(call.conversation_id, { answer: call.message_id });
     }
     messages.updateContent(call.message_id, { text: describe(call), status });
     if (OVER.includes(status)) live.delete(id);

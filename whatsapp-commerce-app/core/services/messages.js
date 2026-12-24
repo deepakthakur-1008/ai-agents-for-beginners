@@ -245,7 +245,7 @@ export function messageService({ db, now, emit, api, contacts, conversations, me
       const contact = contacts.resolve(event.to);
       const conversation = conversations.ensure(contact.id);
       const id = insert({ conversation, direction: 'out', message: event.content, wamid: event.wamid, status: 'sent', by: 'phone', at: event.at });
-      conversations.takeOver(conversation.id, event.at);
+      conversations.takeOver(conversation.id, { answer: id, at: event.at });
       return announce(id);
     },
 
@@ -312,7 +312,7 @@ export function messageService({ db, now, emit, api, contacts, conversations, me
       const conversation = conversations.row(conversationId);
       const sent = await send(conversation.contact_id, message, { by: user.id, replyTo });
       // What did not go out is no answer, so then the customer is still waiting.
-      if (sent.status !== 'failed') conversations.takeOver(conversationId);
+      if (sent.status !== 'failed') conversations.takeOver(conversationId, { answer: sent.id });
       conversations.changed(conversationId);
       return sent;
     },
@@ -333,7 +333,7 @@ export function messageService({ db, now, emit, api, contacts, conversations, me
       changed(id);
       await deliver(id);
       const sent = view(row(id));
-      if (sent.status !== 'failed' && isAnswer(message)) conversations.takeOver(conversation.id);
+      if (sent.status !== 'failed' && isAnswer(message)) conversations.takeOver(conversation.id, { answer: id });
       conversations.changed(conversation.id);
       return sent;
     },

@@ -43,24 +43,14 @@ export function reportService({ db, now, settings, campaigns, products, conversa
     ).n;
   }
 
-  /** Middle value of how long customers waited for a person's first answer. What the AI answered was not waiting for a person. */
+  /** Middle value of how long customers waited for a person. What the menu or the AI answered was not waiting for a person. */
   function replyTime(since) {
-    const rows = db.all(
-      `SELECT min(o.created_at) - i.created_at AS wait FROM messages i
-       JOIN messages o ON o.conversation_id = i.conversation_id AND o.direction = 'out' AND o.sent_by LIKE 'usr%' AND o.created_at > i.created_at
-       JOIN conversations v ON v.id = i.conversation_id JOIN contacts c ON c.id = v.contact_id
-       WHERE i.direction = 'in' AND i.type != 'call' AND i.created_at >= ? AND c.demo = ?
-         AND NOT EXISTS (SELECT 1 FROM messages a WHERE a.conversation_id = i.conversation_id AND a.sent_by = 'ai' AND a.created_at BETWEEN i.created_at AND o.created_at
-           AND json_extract(a.content, '$.basis') IS NOT NULL)
-         AND NOT EXISTS (SELECT 1 FROM messages p WHERE p.conversation_id = i.conversation_id AND p.direction = 'in' AND p.created_at < i.created_at
-           AND NOT EXISTS (SELECT 1 FROM messages q WHERE q.conversation_id = i.conversation_id AND q.direction = 'out' AND q.sent_by LIKE 'usr%'
-             AND q.created_at > p.created_at AND q.created_at < i.created_at))
-       GROUP BY i.id`,
+    const waits = db.all(
+      `SELECT m.waited FROM messages m ${CHATS}
+       WHERE m.waited IS NOT NULL AND coalesce(m.status, '') != 'failed' AND m.created_at >= ? AND c.demo = ? ORDER BY m.waited`,
       since, demo(),
     );
-    if (!rows.length) return null;
-    const waits = rows.map((r) => r.wait).sort((a, b) => a - b);
-    return waits[Math.floor(waits.length / 2)];
+    return waits.length ? waits[Math.floor(waits.length / 2)].waited : null;
   }
 
   function sales(from, to) {
@@ -101,20 +91,17 @@ export function reportService({ db, now, settings, campaigns, products, conversa
       const length = [7, 30, 90].includes(Number(days)) ? Number(days) : 30;
       const from = startOfDay(now(), timezone, length - 1);
       const before = startOfDay(now(), timezone, length * 2 - 1);
-      const daily = new Map();
-      for (let i = length - 1; i >= 0; i--) {
-        const date = wallClock(startOfDay(now(), timezone, i) + DAY / 2, timezone).date;
-        daily.set(date, { date, revenue: 0, orders: 0, received: 0, sent: 0 });
-      }
-      const dayOf = (at) => daily.get(wallClock(at, timezone).date);
+      const daily = Array.from({ length }, (_, i) => {
+        const start = startOfDay(now(), timezone, length - 1 - i);
+        return { start, date: wallClock(start + DAY / 2, timezone).date, revenue: 0, orders: 0, received: 0, sent: 0 };
+      });
+      const dayOf = (at) => daily.findLast((day) => day.start <= at);
       const items = new Map();
       const sources = new Map();
       for (const order of db.all("SELECT * FROM orders WHERE status != 'cancelled' AND created_at >= ? AND demo = ?", from, demo())) {
         const day = dayOf(order.created_at);
-        if (day) {
-          day.revenue += order.total;
-          day.orders += 1;
-        }
+        day.revenue += order.total;
+        day.orders += 1;
         const source = sources.get(order.source) ?? { source: order.source, orders: 0, revenue: 0 };
         source.orders += 1;
         source.revenue += order.total;
@@ -126,9 +113,15 @@ export function reportService({ db, now, settings, campaigns, products, conversa
           items.set(line.productId, item);
         }
       }
-      for (const { at, direction } of db.all(`SELECT m.created_at AS at, m.direction FROM messages m ${CHATS} WHERE m.direction IN ('in', 'out') AND m.type != 'call' AND m.created_at >= ? AND c.demo = ?`, from, demo())) {
-        const day = dayOf(at);
-        if (day) day[direction === 'in' ? 'received' : 'sent'] += 1;
+      const writers = new Set();
+      const written = db.all(
+        `SELECT m.created_at AS at, m.direction, m.conversation_id AS chat FROM messages m ${CHATS}
+         WHERE m.direction IN ('in', 'out') AND m.type != 'call' AND m.created_at >= ? AND c.demo = ?`,
+        from, demo(),
+      );
+      for (const { at, direction, chat } of written) {
+        dayOf(at)[direction === 'in' ? 'received' : 'sent'] += 1;
+        if (direction === 'in') writers.add(chat);
       }
       const carts = db.get(
         "SELECT count(*) AS reminded, sum(k.status = 'ordered') AS recovered FROM carts k JOIN contacts c ON c.id = k.contact_id WHERE k.reminded_at >= ? AND c.demo = ?",
@@ -144,10 +137,10 @@ export function reportService({ db, now, settings, campaigns, products, conversa
         days: length,
         now: sales(from, now() + 1),
         before: sales(before, from),
-        daily: [...daily.values()],
+        daily: daily.map(({ start, ...day }) => day),
         products: [...items.values()].sort((a, b) => b.revenue - a.revenue).slice(0, 8),
         sources: [...sources.values()].sort((a, b) => b.revenue - a.revenue),
-        chats: db.get(`SELECT count(DISTINCT m.conversation_id) AS n FROM messages m ${CHATS} WHERE m.direction = 'in' AND m.type != 'call' AND m.created_at >= ? AND c.demo = ?`, from, demo()).n,
+        chats: writers.size,
         calls: calls.stats(from, demo()),
         replyTime: replyTime(from),
         carts: { reminded: carts.reminded, recovered: carts.recovered ?? 0, revenue: recovered },

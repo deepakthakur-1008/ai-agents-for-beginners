@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { DAY, HOUR } from '../core/lib/time.js';
+import { DAY, HOUR, MINUTE } from '../core/lib/time.js';
 import { createWorld } from './helpers/world.js';
 
 const offer = async (world) => (await world.api('GET', '/templates')).find((t) => t.name === 'special_offer');
@@ -124,4 +124,51 @@ test('reports add up', async () => {
   assert.equal(report.daily.reduce((sum, d) => sum + d.revenue, 0), report.now.revenue);
   assert.equal(report.sources.reduce((sum, s) => sum + s.revenue, 0), report.now.revenue);
   assert.ok(report.products.length > 3);
+});
+
+test('the report tells how long customers waited for a person', async () => {
+  const world = await createWorld();
+  const minutes = () => world.core.db.all('SELECT waited FROM messages WHERE waited IS NOT NULL ORDER BY created_at').map((m) => Math.round(m.waited / MINUTE));
+  const reply = async (after) => {
+    await world.pass(after);
+    await world.api('POST', `/conversations/${world.last().conversationId}/messages`, { message: { type: 'text', text: 'Here is your answer' } });
+  };
+  await world.says('Hi');
+  assert.equal((await world.api('GET', '/reports')).replyTime, null);
+  await reply(3 * HOUR);
+  assert.deepEqual(minutes(), [], 'the menu had already answered');
+  await world.says('Do you also make rugs?');
+  await world.says('In blue would be great');
+  await reply(10 * MINUTE);
+  await world.says('Thank you');
+  await world.pass(6 * HOUR);
+  await world.says('Can I pick it up myself?');
+  await reply(20 * MINUTE);
+  assert.deepEqual(minutes(), [10, 20], 'from the first question to the answer, and a thank you is no question');
+  await world.api('PATCH', `/conversations/${world.last().conversationId}`, { needsHuman: true });
+  await reply(5 * HOUR);
+  assert.deepEqual(minutes(), [10, 20], 'marking a chat by hand is a reminder');
+  await world.says('One more question about my rug');
+  await reply(30 * MINUTE);
+  assert.equal(Math.round((await world.api('GET', '/reports')).replyTime / MINUTE), 20, 'the middle one');
+  assert.deepEqual(world.problems, []);
+});
+
+test('one very long chat does not slow the reports down', async () => {
+  const world = await createWorld();
+  const { conversationId } = await world.says('Hello');
+  const { db } = world.core;
+  db.tx(() => {
+    for (let i = 0; i < 20_000; i++) {
+      db.run(
+        "INSERT INTO messages (id, conversation_id, direction, type, content, text, status, sent_by, created_at) VALUES (?, ?, ?, 'text', '{\"text\":\"x\"}', 'x', 'read', ?, ?)",
+        `msg_long${i}`, conversationId, i % 3 ? 'in' : 'out', i % 3 ? null : world.owner.id, world.now() - (20_000 - i) * 3 * MINUTE,
+      );
+    }
+  });
+  const started = performance.now();
+  const report = await world.api('GET', '/reports?days=90');
+  assert.ok(performance.now() - started < 2000);
+  assert.ok(report.daily.reduce((sum, d) => sum + d.received + d.sent, 0) > 20_000);
+  assert.equal(report.chats, 1);
 });
