@@ -18,6 +18,8 @@ export function fakeMeta() {
     token: { is_valid: true, app_id: '333', scopes: ['whatsapp_business_messaging', 'whatsapp_business_management'], expires_at: 0 },
     number: { display_phone_number: '+91 98765 43210', verified_name: 'Marigold Home', quality_rating: 'GREEN', status: 'PENDING' },
     files: new Map(),
+    /** What customers see about the business. */
+    profile: {},
     async fetch(address, options = {}) {
       const url = new URL(address);
       const json = (body, status = 200) => new Response(JSON.stringify(body), { status, headers: { 'content-type': 'application/json' } });
@@ -29,6 +31,8 @@ export function fakeMeta() {
       const error = (code, message, extra) => json({ error: { code, message, ...extra } }, 400);
       if (path === '/debug_token') return options.headers.authorization === 'Bearer 333|shhh' ? json({ data: meta.token }) : error(190, 'Invalid OAuth access token');
       if (path === '/333/subscriptions') return json({ success: true });
+      // Files for a template or a profile photo go up in their own way, with another word before the token.
+      if (path === '/upload:1') return options.headers.authorization === 'OAuth EAAtoken' ? json({ h: '4:handle' }) : error(190, 'Invalid OAuth access token');
       if (options.headers.authorization !== 'Bearer EAAtoken') return error(190, 'Invalid OAuth access token');
       if (path === '/111') return json(meta.number);
       if (path === '/111/register') {
@@ -67,6 +71,12 @@ export function fakeMeta() {
       }
       if (path === '/111/call_permissions') return json({ messaging_product: 'whatsapp', ...meta.permission });
       if (path === '/111/block_users') return meta.refuseBlock ? json({ error: meta.refuseBlock }, 400) : json({ block_users: { added_users: [] } });
+      if (path === '/111/whatsapp_business_profile') {
+        if (options.method === 'POST') Object.assign(meta.profile, body, body.profile_picture_handle && { profile_picture_url: 'https://pps.whatsapp.net/x' });
+        return options.method === 'POST' ? json({ success: true }) : json({ data: [meta.profile] });
+      }
+      if (['/111/conversational_automation', '/111/whatsapp_commerce_settings'].includes(path)) return json({ success: true });
+      if (path === '/333/uploads') return json({ id: 'upload:1' });
       if (path.startsWith('/file')) return json({ url: `https://lookaside.fbsbx.com/whatsapp_business/attachments/?mid=${path.slice(1)}`, mime_type: 'image/jpeg' });
       return error(100, `Unsupported request ${options.method} ${path}`);
     },

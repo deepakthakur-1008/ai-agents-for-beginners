@@ -14,12 +14,17 @@ export function userService({ db, now, emit, passwords }) {
     return password;
   }
 
-  async function add({ name, email, password, role }) {
+  const exists = () => Boolean(db.get('SELECT 1 FROM users LIMIT 1'));
+  const onlyOnce = () => exists() && fail('This app already has an owner. Sign in instead.', { status: 409 });
+
+  async function add({ name, email, password, role, first = false }) {
     const cleanName = oneLine(name, 60) || fail('Enter a name.');
     const address = oneLine(email, 160).toLowerCase();
     if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(address)) fail('Enter a valid email address.');
-    if (db.get('SELECT 1 FROM users WHERE email = ?', address)) fail('Someone already uses that email address.');
     const hash = await passwords.hash(checkPassword(password));
+    // Nothing may happen between these checks and the insert.
+    if (first) onlyOnce();
+    if (db.get('SELECT 1 FROM users WHERE email = ?', address)) fail('Someone already uses that email address.');
     const id = newId('usr');
     db.run('INSERT INTO users (id, name, email, password_hash, role, created_at) VALUES (?, ?, ?, ?, ?, ?)', id, cleanName, address, hash, role, now());
     emit('team.changed', {});
@@ -39,15 +44,15 @@ export function userService({ db, now, emit, passwords }) {
 
   return {
     view,
-    exists: () => Boolean(db.get('SELECT 1 FROM users LIMIT 1')),
+    exists,
     list: () => db.all('SELECT * FROM users ORDER BY created_at').map(view),
     names: () => db.all('SELECT id, name FROM users ORDER BY created_at'),
 
     async createOwner(input) {
-      if (this.exists()) fail('This app already has an owner. Sign in instead.', { status: 409 });
-      return add({ ...input, role: 'owner' });
+      onlyOnce();
+      return add({ ...input, role: 'owner', first: true });
     },
-    invite: (input) => add({ ...input, role: input.role === 'owner' ? 'owner' : 'agent' }),
+    invite: ({ name, email, password, role }) => add({ name, email, password, role: role === 'owner' ? 'owner' : 'agent' }),
     startSession,
 
     async signIn({ email, password }) {

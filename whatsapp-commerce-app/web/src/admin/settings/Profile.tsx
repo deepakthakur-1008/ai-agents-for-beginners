@@ -1,18 +1,12 @@
 import { useQuery } from '@tanstack/react-query';
 import { Camera } from 'lucide-react';
 import { useRef, useState } from 'react';
-import { api, get, patch, post } from '../../lib/api';
+import { api, get, mediaUrl, patch, post } from '../../lib/api';
+import { BUSINESS_KINDS, type Profile } from '../../lib/business';
 import { uploadFile } from '../../lib/media';
-import { Button, Field, Input, Loading, Problem, Select, Switch, TextArea, toastError, useAction } from '../../ui/kit';
+import { Avatar, Button, Field, Input, Loading, Problem, Select, Switch, TextArea, toastError, useAction } from '../../ui/kit';
 import { useMe, useSettings } from '../data';
 import { Panel } from './section';
-
-interface Profile { about?: string; description?: string; address?: string; email?: string; websites?: string[]; vertical?: string }
-
-const KINDS: [string, string][] = [
-  ['RETAIL', 'Shop'], ['APPAREL', 'Clothing'], ['BEAUTY', 'Beauty and spa'], ['GROCERY', 'Grocery'], ['RESTAURANT', 'Restaurant or café'], ['HEALTH', 'Health'], ['EDU', 'Education'], ['PROF_SERVICES', 'Professional services'],
-  ['HOTEL', 'Hotel'], ['TRAVEL', 'Travel'], ['EVENT_PLAN', 'Events'], ['ENTERTAIN', 'Entertainment'], ['AUTO', 'Cars and vehicles'], ['FINANCE', 'Finance'], ['NONPROFIT', 'Charity'], ['GOVT', 'Public service'], ['OTHER', 'Something else'],
-];
 
 export function ProfileSettings() {
   const { data, error, refetch } = useQuery({ queryKey: ['profile'], queryFn: () => get<Profile>('/profile') });
@@ -41,17 +35,22 @@ function Loaded({ profile, refetch }: { profile: Profile; refetch: () => Promise
   const [photo, uploading] = useAction(async (file: File) => {
     const { id } = await uploadFile(file, 'photo');
     await api('PUT', '/profile', { photo: id });
+    await refetch();
   }, !connected ? 'Photo saved' : 'Photo changed. WhatsApp can take a few minutes to show it.');
-  const [greet, greeting] = useAction(() => post('/profile/greeting'), 'Added to new chats');
+  const [greet, greeting] = useAction(() => post('/profile/greeting'), connected ? 'Added to new chats' : 'They are added once WhatsApp is connected');
   return (
     <>
-      <Panel title="What customers see" text={`When they tap ${store.name} at the top of the chat.`} action={<Button small icon={Camera} busy={uploading} onClick={() => picker.current!.click()}>Change photo</Button>}>
-        <input ref={picker} type="file" accept="image/*" hidden onChange={(event) => { const file = event.target.files?.[0]; if (file) void photo(file); event.target.value = ''; }} />
+      <Panel title="What customers see" text={`When they tap ${store.name} at the top of the chat. ${connected ? '' : 'It goes to WhatsApp once you are connected, and you can already see it on the practice phone.'}`}>
+        <div className="profile-photo">
+          {profile.photo ? <img src={mediaUrl(profile.photo)} alt="Your photo on WhatsApp" /> : <Avatar name={store.name} size={72} />}
+          <Button small icon={Camera} busy={uploading} onClick={() => picker.current!.click()}>{profile.photo ? 'Change photo' : 'Choose a photo'}</Button>
+          <input ref={picker} type="file" accept="image/*" hidden onChange={(event) => { const file = event.target.files?.[0]; if (file) void photo(file); event.target.value = ''; }} />
+        </div>
         <form className="form" onSubmit={(event) => { event.preventDefault(); void save(); }}>
           <Field label="Status line"><Input {...set('about')} maxLength={139} placeholder="Open Monday to Saturday" /></Field>
           <Field label="About your business"><TextArea {...set('description')} rows={2} max={512} /></Field>
           <div className="row">
-            <Field label="Kind of business"><Select {...set('vertical')}>{KINDS.map(([id, label]) => <option key={id} value={id}>{label}</option>)}</Select></Field>
+            <Field label="Kind of business"><Select {...set('vertical')}>{BUSINESS_KINDS.map(([id, label]) => <option key={id} value={id}>{label}</option>)}</Select></Field>
             <Field label="Email"><Input {...set('email')} type="email" maxLength={128} /></Field>
           </div>
           <Field label="Address"><TextArea {...set('address')} max={256} /></Field>

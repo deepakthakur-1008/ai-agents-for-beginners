@@ -6,10 +6,14 @@ import { useSettings } from '../data';
 
 type Section = 'store' | 'payments' | 'hours' | 'calls' | 'costs';
 
+// Changes that are not saved yet stay when someone looks at another page and comes back.
+const drafts = new Map<Section, object>();
+
 /** One part of the settings to edit. Only what was changed is sent. */
 export function useSection<K extends Section>(section: K) {
   const { data, refetch } = useSettings();
-  const [draft, setDraft] = useState<Partial<Settings[K]>>({});
+  const [draft, setDraft] = useState<Partial<Settings[K]>>(() => drafts.get(section) ?? {});
+  useEffect(() => void drafts.set(section, draft), [section, draft]);
   const dirty = Object.keys(draft).length > 0;
   const [save, busy] = useAction(async () => {
     await patch(`/settings/${section}`, draft);

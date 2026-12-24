@@ -1,12 +1,14 @@
 import { Copy, ExternalLink, TriangleAlert } from 'lucide-react';
-import type { ReactNode } from 'react';
+import { useRef, type ReactNode } from 'react';
 import { Button, Field, Input, Switch, copy } from '../../ui/kit';
 import { useMe, useSettings } from '../data';
 import { Panel, SettingsForm, useSection } from './section';
 
 /** Keys are never sent back to the browser. An empty box keeps the one that is saved. */
 export function SecretInput({ value, onChange, ...rest }: { value: boolean | string; onChange: (value: string | true) => void; id?: string; 'aria-describedby'?: string }) {
-  return <Input {...rest} type="password" autoComplete="new-password" value={typeof value === 'string' ? value : ''} placeholder={value === true ? 'Saved. Paste a new one to change it.' : ''} onChange={(event) => onChange(event.target.value)} />;
+  const saved = useRef(value === true);
+  if (value === true) saved.current = true;
+  return <Input {...rest} type="password" autoComplete="new-password" value={typeof value === 'string' ? value : ''} placeholder={value === true ? 'Saved. Paste a new one to change it.' : ''} onChange={(event) => onChange(event.target.value || (saved.current ? true : ''))} />;
 }
 
 export function CopyLine({ label, text, hint }: { label: string; text: string; hint?: ReactNode }) {

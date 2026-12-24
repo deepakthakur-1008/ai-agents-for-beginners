@@ -4,6 +4,7 @@ import { useEffect, useRef, useState, type FormEvent } from 'react';
 import type { PhoneActions } from '../chat/Bubble';
 import { Thread } from '../chat/Thread';
 import { get, mediaUrl, post, upload } from '../lib/api';
+import { BUSINESS_KINDS, type Profile } from '../lib/business';
 import { money, seconds, textOn, toMajor } from '../lib/format';
 import { useNow, useStored } from '../lib/hooks';
 import { useLive } from '../lib/live';
@@ -15,7 +16,7 @@ import { Avatar, Button, Field, IconButton, Input, Loading, Menu, Problem, cx, t
 import './phone.css';
 
 interface Customer { id: string; name: string; phone: string; you: boolean }
-interface Shop { name: string; color: string; about: string; calls: { enabled: boolean; button: boolean; closedUntil: string | null } }
+interface Shop { name: string; color: string; profile: Profile; calls: { enabled: boolean; button: boolean; closedUntil: string | null } }
 interface ThreadData { contact: { id: string; name: string; blockedByShop: boolean }; shop: Shop; conversationId: string; messages: Message[] }
 /** What a link can ask for: a message that is already written, or a call. */
 interface Start { text: string; dial: boolean }
@@ -59,7 +60,7 @@ export function Phone({ text = '', dial = false, embedded = false, ringing, onCl
 
 const visible = (m: Message) => ['in', 'out'].includes(m.direction) && m.status !== 'failed' && m.status !== 'sending';
 
-type SheetKind = 'list' | 'location' | 'address' | 'permission' | 'catalog' | 'dial' | 'closed';
+type SheetKind = 'about' | 'list' | 'location' | 'address' | 'permission' | 'catalog' | 'dial' | 'closed';
 
 function Chat({ id, start, line }: { id: string; start: Start; line: Line }) {
   const client = useQueryClient();
@@ -133,6 +134,7 @@ function Chat({ id, start, line }: { id: string; start: Start; line: Line }) {
   const { shop } = data;
   const permit = (allowed: boolean, permanent = false) => done({ type: 'call_permission', allowed, permanent, replyTo: sheet!.message!.id });
   const titles: Record<SheetKind, string> = {
+    about: 'Business account',
     list: sheet?.message?.content.button || 'Choose', location: 'Send a location', address: 'Delivery address', permission: `Can ${shop.name} call you?`, catalog: 'Products',
     dial: `Call ${shop.name}?`, closed: `${shop.name} is closed`,
   };
@@ -143,8 +145,10 @@ function Chat({ id, start, line }: { id: string; start: Start; line: Line }) {
   return (
     <>
       <header className="phone-head">
-        <span className="phone-shop" style={{ background: shop.color, color: textOn(shop.color) }} aria-hidden>{[...shop.name][0]}</span>
-        <div><strong>{shop.name}</strong><small>{typing ? 'typing…' : 'Business account'}</small></div>
+        <button type="button" className="phone-name" aria-label={`About ${shop.name}`} onClick={() => setSheet({ kind: 'about' })}>
+          <ShopPicture shop={shop} />
+          <span><strong>{shop.name}</strong><small>{typing ? 'typing…' : 'Business account'}</small></span>
+        </button>
         <IconButton label="See products" icon={ShoppingBag} onClick={() => setSheet({ kind: 'catalog' })} />
         {shop.calls.enabled && shop.calls.button && <IconButton label="Call the shop" icon={PhoneIcon} onClick={() => void callShop()} disabled={Boolean(line.call)} />}
       </header>
@@ -164,6 +168,7 @@ function Chat({ id, start, line }: { id: string; start: Start; line: Line }) {
         : <PhoneComposer draft={draft} setDraft={setDraft} act={act} openLocation={() => setSheet({ kind: 'location' })} />}
       {sheet && (
         <Sheet title={titles[sheet.kind]} onClose={() => setSheet(null)}>
+          {sheet.kind === 'about' && <AboutSheet shop={shop} />}
           {sheet.kind === 'list' && <ListSheet message={sheet.message!} done={done} />}
           {sheet.kind === 'location' && <LocationSheet done={done} />}
           {sheet.kind === 'address' && <AddressSheet initial={sheet.message!.content.values ?? {}} done={done} />}
@@ -185,6 +190,25 @@ function Chat({ id, start, line }: { id: string; start: Start; line: Line }) {
         </Sheet>
       )}
     </>
+  );
+}
+
+const ShopPicture = ({ shop }: { shop: Shop }) => (shop.profile.photo
+  ? <img className="phone-shop" src={mediaUrl(shop.profile.photo)} alt="" />
+  : <span className="phone-shop" style={{ background: shop.color, color: textOn(shop.color) }} aria-hidden>{[...shop.name][0]}</span>);
+
+/** The business profile, as it looks to a customer who taps the shop's name. */
+function AboutSheet({ shop }: { shop: Shop }) {
+  const { about, description, address, email, websites, vertical } = shop.profile;
+  const kind = BUSINESS_KINDS.find(([id]) => id === vertical)?.[1];
+  const lines = [about, description, address, email, ...(websites ?? [])].filter(Boolean);
+  return (
+    <div className="about-shop">
+      <ShopPicture shop={shop} />
+      <strong>{shop.name}</strong>
+      {kind && <small>{kind}</small>}
+      {lines.length ? lines.map((line) => <p key={line}>{line}</p>) : <p className="muted">Nothing here yet. The shop fills this in under Settings, Business profile.</p>}
+    </div>
   );
 }
 

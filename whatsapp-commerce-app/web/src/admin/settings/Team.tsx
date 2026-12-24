@@ -1,4 +1,4 @@
-import { Pencil, RefreshCw, UserPlus } from 'lucide-react';
+import { Copy, Pencil, RefreshCw, UserPlus } from 'lucide-react';
 import { useState } from 'react';
 import { patch, post } from '../../lib/api';
 import type { Person } from '../../lib/types';
@@ -42,20 +42,32 @@ export function TeamSettings() {
 function EditPerson({ person, onClose }: { person: Person | null; onClose: () => void }) {
   const { user } = useMe();
   const [form, setForm] = useState({ name: person?.name ?? '', email: person?.email ?? '', role: person?.role ?? ('agent' as const), password: person ? '' : easyPassword() });
+  const [added, setAdded] = useState(false);
   const [save, busy] = useAction(async () => {
-    if (person) {
-      await patch(`/team/${person.id}`, { name: form.name, role: form.role, ...(form.password && { password: form.password }) });
-      toast('Saved');
-    } else {
+    if (!person) {
       await post('/team', form);
-      await copy(`${location.origin}/admin\nEmail: ${form.email}\nPassword: ${form.password}`, 'Added. Their sign-in details are copied, so you can send them.');
+      return setAdded(true);
     }
-    onClose();
+    await patch(`/team/${person.id}`, { name: form.name, role: form.role, ...(form.password && { password: form.password }) });
+    toast('Saved');
+    return onClose();
   });
   const [toggle, toggling] = useAction(async () => {
     await patch(`/team/${person!.id}`, { active: !person!.active });
     onClose();
   }, person?.active ? 'They are signed out and cannot sign in' : 'They can sign in again');
+  if (added) {
+    // The password cannot be looked up later, so it stays on screen until it has been passed on.
+    const details = `${location.origin}/admin\nEmail: ${form.email}\nPassword: ${form.password}`;
+    return (
+      <Dialog title={`${form.name} can sign in now`} onClose={onClose} footer={<><Button icon={Copy} onClick={() => copy(details)}>Copy</Button><Button kind="primary" onClick={onClose}>Done</Button></>}>
+        <div className="form">
+          <p>Send them these details. The password is not shown again.</p>
+          <pre className="sign-in-details">{details}</pre>
+        </div>
+      </Dialog>
+    );
+  }
   return (
     <Dialog
       title={person ? person.name : 'Add someone to your team'}

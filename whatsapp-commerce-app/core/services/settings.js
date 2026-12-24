@@ -45,6 +45,8 @@ const DEFAULTS = {
     limit: '',
     connectedAt: null,
     webhookAt: null,
+    profilePhoto: '',
+    greeting: false,
   },
   payments: {
     cod: true,

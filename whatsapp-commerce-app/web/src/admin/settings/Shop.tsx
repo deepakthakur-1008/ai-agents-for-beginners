@@ -100,11 +100,15 @@ function Price({ label, currency, value, onChange, optional }: { label: string; 
 
 function Region({ store, onClose }: { store: Settings['store']; onClose: () => void }) {
   const { refetch } = useSettings();
-  const { data: countries = [] } = useQuery({ queryKey: ['countries'], queryFn: () => get<{ code: string; name: string; currency: string }[]>('/countries'), staleTime: Infinity });
+  const { data: countries = [] } = useQuery({ queryKey: ['countries'], queryFn: () => get<{ code: string; name: string; currency: string; timezone: string }[]>('/countries'), staleTime: Infinity });
   const [form, setForm] = useState({ country: store.country, currency: store.currency, timezone: store.timezone });
   const currencies = [...new Set([form.currency, ...countries.map((c) => c.currency)])].sort();
   const zones = [...new Set([form.timezone, ...Intl.supportedValuesOf('timeZone')])].sort();
   const names = new Intl.DisplayNames('en', { type: 'currency' });
+  const move = (code: string) => {
+    const { currency = form.currency, timezone = form.timezone } = countries.find((c) => c.code === code) ?? {};
+    setForm({ country: code, currency, timezone });
+  };
   const [save, busy] = useAction(async () => {
     await patch('/settings/store', form);
     await refetch();
@@ -114,7 +118,7 @@ function Region({ store, onClose }: { store: Settings['store']; onClose: () => v
     <Dialog title="Country and currency" onClose={onClose} onSubmit={save} footer={<Button kind="primary" type="submit" busy={busy}>Save</Button>}>
       <div className="form">
         <Field label="Country">
-          <Select value={form.country} onChange={(event) => setForm({ ...form, country: event.target.value, currency: countries.find((c) => c.code === event.target.value)?.currency ?? form.currency })}>
+          <Select value={form.country} onChange={(event) => move(event.target.value)}>
             {countries.map((c) => <option key={c.code} value={c.code}>{c.name}</option>)}
           </Select>
         </Field>

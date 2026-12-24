@@ -49,6 +49,30 @@ test('without a public https address the app says so and stays in practice mode'
   assert.equal(world.core.api().mode, 'demo');
 });
 
+test('what was prepared before connecting goes to WhatsApp, and nothing there is overwritten', async () => {
+  const meta = fakeMeta();
+  meta.profile = { about: 'Since 1990', vertical: 'UNDEFINED' };
+  const world = await createWorld({ sample: true, fetch: meta.fetch });
+  world.ownProducts();
+  const photo = await world.core.media.save(Uint8Array.from([0xff, 0xd8, 0xff, 0xe0, 0, 16]), { mime: 'image/jpeg', isPublic: true });
+  await world.api('PUT', '/profile', { about: 'Open every day', description: 'Pottery and lamps', address: '4 Temple Road\nPune', email: '', websites: ['https://shop.example/shop'], vertical: 'RETAIL' });
+  await world.api('PUT', '/profile', { photo });
+  assert.equal((await world.api('GET', '/profile')).description, 'Pottery and lamps', 'a new photo keeps the text');
+  await assert.rejects(world.api('PUT', '/profile', { about: 'x', websites: ['shop.example'] }), /https/);
+  await world.api('POST', '/profile/greeting');
+  await world.api('POST', '/connection', { ...DETAILS, catalogId: '777' });
+  assert.equal(meta.requests.length, 0, 'nothing is sent before going live');
+  assert.equal((await world.api('POST', '/connection/live')).live, true);
+  assert.deepEqual([meta.profile.about, meta.profile.description, meta.profile.address, meta.profile.vertical], ['Since 1990', 'Pottery and lamps', '4 Temple Road\nPune', 'RETAIL']);
+  assert.equal(meta.profile.profile_picture_handle, '4:handle');
+  assert.equal(meta.requests.find((r) => r.path === '/111/conversational_automation').body.prompts.length, 3);
+  assert.equal(meta.requests.find((r) => r.path === '/111/whatsapp_commerce_settings').query.is_catalog_visible, 'true');
+  // Emptying a box really empties it, except the status line, which WhatsApp insists on.
+  await world.api('PUT', '/profile', { about: 'Since 1990', description: 'Pottery and lamps', address: '', email: '', websites: [], vertical: 'RETAIL' });
+  assert.deepEqual([meta.profile.address, meta.profile.websites], ['', []]);
+  await assert.rejects(world.api('PUT', '/profile', { about: '', websites: [] }), /status line/);
+});
+
 test('a real customer writes, gets the menu, and shops', async () => {
   const { meta, world } = await liveWorld();
   world.core.webhook(meta.incoming({ type: 'text', text: { body: 'Hello' } }));

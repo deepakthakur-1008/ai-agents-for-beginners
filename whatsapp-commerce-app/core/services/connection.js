@@ -17,7 +17,7 @@ export const WEBHOOK_FIELDS = [
 const NEEDED = ['whatsapp_business_messaging', 'whatsapp_business_management'];
 
 /** Connects the app to a real WhatsApp number and checks every step, in words anyone can follow. */
-export function connectionService({ db, now, emit, settings, live, templates, campaigns, calls, alerts, publicUrl, log }) {
+export function connectionService({ db, now, emit, settings, live, templates, campaigns, calls, profile, alerts, publicUrl, log }) {
   const config = () => settings.get('whatsapp');
 
   async function check() {
@@ -137,6 +137,7 @@ export function connectionService({ db, now, emit, settings, live, templates, ca
       if (settings.get('store').status === 'practice') settings.save('store', { status: 'open' });
       if (!settings.get('store').phone) settings.save('store', { phone: config().displayPhone });
       await templates.sync().catch((error) => log.warn(error.message));
+      await profile.bring().catch((error) => log.warn(error.message));
       alerts.clear('token');
       // Calls ask more of a number than messages do. Without them everything else still works.
       if (settings.get('calls').enabled) {

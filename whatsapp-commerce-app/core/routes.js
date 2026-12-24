@@ -9,7 +9,7 @@ const pick = (object, keys) => Object.fromEntries(keys.map((key) => [key, object
 export function createRoutes(core) {
   const {
     db, settings, contacts, conversations, messages, templates, products, carts, orders, payments,
-    campaigns, bot, automations, codes, calls, reports, users, connection, alerts, practice, practising, chatLink, callLink, api, emit,
+    campaigns, bot, automations, codes, calls, reports, users, connection, profile, alerts, practice, practising, chatLink, callLink, api, emit,
   } = core;
 
   const isPractice = () => api().mode === 'demo';
@@ -187,7 +187,7 @@ export function createRoutes(core) {
       emit('mode.changed', {});
       return session(user);
     }],
-    ['GET', '/countries', 'public', () => COUNTRIES.map(({ code, name, currency }) => ({ code, name, currency }))],
+    ['GET', '/countries', 'public', () => COUNTRIES.map(({ code, name, currency, timezone }) => ({ code, name, currency, timezone }))],
     ['GET', '/team', 'staff', () => users.list()],
     ['POST', '/team', 'owner', ({ body }) => users.invite(body)],
     ['PATCH', '/team/:id', 'owner', ({ params, body, user }) => users.update(params.id, body, user)],
@@ -390,29 +390,9 @@ export function createRoutes(core) {
       return result;
     }],
     ['POST', '/connection/practice', 'owner', () => connection.backToPractice()],
-    ['GET', '/profile', 'staff', () => api().profile()],
-    ['PUT', '/profile', 'owner', async ({ body }) => {
-      if (body.photo) {
-        const { bytes, mime, filename } = await core.media.read(body.photo);
-        await api().saveProfile({ profile_picture_handle: await api().sampleHandle(bytes, mime, filename ?? 'photo.jpg') });
-        return {};
-      }
-      const websites = (body.websites ?? []).map((w) => oneLine(w, 256)).filter(Boolean).slice(0, 2);
-      const fields = { about: oneLine(body.about, 139), description: oneLine(body.description, 512), address: oneLine(body.address, 256), email: oneLine(body.email, 128), websites, vertical: body.vertical || undefined };
-      await api().saveProfile(Object.fromEntries(Object.entries(fields).filter(([, v]) => v !== undefined && v !== '')));
-      return {};
-    }],
-    ['POST', '/profile/greeting', 'owner', async () => {
-      await api().setGreeting({
-        prompts: ['Browse products', 'Track my order', 'Talk to a person'],
-        commands: [
-          { name: 'menu', description: 'See what we can do for you' },
-          { name: 'shop', description: 'Browse our products' },
-          { name: 'orders', description: 'Track your order' },
-          { name: 'person', description: 'Talk to a person' },
-        ],
-      });
-    }],
+    ['GET', '/profile', 'staff', () => profile.get()],
+    ['PUT', '/profile', 'owner', ({ body }) => (body.photo ? profile.savePhoto(body.photo) : profile.save(body))],
+    ['POST', '/profile/greeting', 'owner', () => profile.greet()],
     ['POST', '/practice/clear', 'owner', () => clearPractice(core)],
     ['POST', '/practice/sample', 'owner', () => loadSample(core)],
   ];
@@ -442,14 +422,14 @@ export function createRoutes(core) {
         )
         .map((c) => ({ id: c.id, name: contacts.displayName(c), phone: formatPhone(c.wa_id), you: c.source === 'practice' }));
     }],
-    ['GET', '/practice/thread/:id', 'staff', ({ params }) => {
+    ['GET', '/practice/thread/:id', 'staff', async ({ params }) => {
       const contact = practiceContact(params.id);
       const conversation = conversations.ensure(contact.id);
       const list = messages.list(conversation.id, { limit: 100 }).messages;
       return {
         contact: { id: contact.id, name: contacts.displayName(contact), blockedByShop: Boolean(contact.blocked) },
         shop: {
-          name: settings.get('store').name, color: settings.get('store').color, about: settings.get('store').tagline,
+          name: settings.get('store').name, color: settings.get('store').color, profile: await profile.get(),
           calls: { ...pick(settings.get('calls'), ['enabled', 'button']), closedUntil: calls.closedUntil() },
         },
         conversationId: conversation.id,

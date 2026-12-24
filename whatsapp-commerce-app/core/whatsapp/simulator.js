@@ -237,10 +237,11 @@ export function simulator({ db, now, later, deliver, emit, settings }) {
 
     profile: async () => parseJson(db.get('SELECT value FROM settings WHERE key = ?', profileKey)?.value, {}),
     async saveProfile(fields) {
+      // Like WhatsApp, this keeps whatever is not mentioned.
       db.run(
         'INSERT INTO settings (key, value) VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value',
         profileKey,
-        JSON.stringify(fields),
+        JSON.stringify({ ...(await this.profile()), ...fields }),
       );
     },
 

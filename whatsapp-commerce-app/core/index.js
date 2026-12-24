@@ -24,6 +24,7 @@ import { messageService } from './services/messages.js';
 import { orderService } from './services/orders.js';
 import { paymentService } from './services/payments.js';
 import { productService } from './services/products.js';
+import { profileService } from './services/profile.js';
 import { reportService } from './services/reports.js';
 import { settingsService } from './services/settings.js';
 import { templateService } from './services/templates.js';
@@ -121,6 +122,7 @@ export function createCore({
   add('calls', callService);
   add('reports', reportService);
   add('users', userService);
+  add('profile', profileService);
   add('connection', connectionService);
 
   function safely(work) {

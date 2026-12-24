@@ -5,7 +5,7 @@ import { post } from '../../lib/api';
 import { dateTime } from '../../lib/format';
 import { useStored } from '../../lib/hooks';
 import { Button, CheckBox, Field, Input, ask, cx, toast, useAction } from '../../ui/kit';
-import { useMe, useSettings } from '../data';
+import { useMe, useProducts, useSettings } from '../data';
 import { CopyLine, SecretInput } from './Payments';
 import { Panel } from './section';
 
@@ -24,6 +24,7 @@ export function ConnectSettings() {
 function Wizard({ onDone }: { onDone?: () => void }) {
   const { connected, practising } = useMe();
   const { data, refetch } = useSettings();
+  const { data: products = [] } = useProducts();
   const saved = data!.whatsapp;
   const [form, setForm] = useState<{ phoneNumberId: string; wabaId: string; appId: string; appSecret: boolean | string; accessToken: boolean | string }>({
     phoneNumberId: saved.phoneNumberId, wabaId: saved.wabaId, appId: saved.appId, appSecret: saved.appSecret, accessToken: saved.accessToken,
@@ -43,7 +44,7 @@ function Wizard({ onDone }: { onDone?: () => void }) {
     setChecks((await post<{ steps: Step[] }>('/connection/check')).steps);
   });
   const [start, starting] = useAction(async () => {
-    const yes = await ask({ title: 'Go live now?', text: `From now on this app sends and receives real WhatsApp messages${practising ? ', and your shop opens for real customers' : ''}. Practice chats move out of the way, and planned broadcasts to practice customers stop.`, action: 'Go live' });
+    const yes = await ask({ title: 'Go live now?', text: `From now on this app sends and receives real WhatsApp messages${practising ? ', and your shop opens for real customers' : ''}.${practising && !products.some((p) => !p.practice && p.active) ? ' It has no products of your own yet, so customers find it empty.' : ''} Practice chats move out of the way, and planned broadcasts to practice customers stop.`, action: 'Go live' });
     if (!yes) return;
     const { steps, live } = await post<{ steps: Step[]; live: boolean }>('/connection/live');
     setChecks(steps);
@@ -220,7 +221,7 @@ function Connected({ onEdit }: { onEdit: () => void }) {
   const [checks, setChecks] = useState<Step[] | null>(null);
   const [test, testing] = useAction(async () => setChecks((await post<{ steps: Step[] }>('/connection/check')).steps));
   const [leave, leaving] = useAction(async () => {
-    if (await ask({ title: 'Disconnect WhatsApp?', text: 'The app stops sending and answering on WhatsApp until you go live again. Your shop stays open, and your chats and orders are kept.', action: 'Disconnect', danger: true })) await post('/connection/practice');
+    if (await ask({ title: 'Disconnect WhatsApp?', text: 'Until you connect again, the app sends nothing on WhatsApp, and messages customers write in the meantime do not arrive here. Your shop stays open, and your chats and orders are kept.', action: 'Disconnect', danger: true })) await post('/connection/practice');
   });
   return (
     <>
