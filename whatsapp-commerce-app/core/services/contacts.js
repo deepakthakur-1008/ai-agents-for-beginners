@@ -6,7 +6,7 @@ export const BOUGHT = "o.contact_id = c.id AND o.demo = c.demo AND o.status != '
 const LABEL_COLORS = ['#0b6b4f', '#1d5fb8', '#b3541e', '#8a3ffc', '#b3122e', '#5b6b00', '#0f7285', '#6b4f3a'];
 
 export function contactService(core) {
-  const { db, now, emit, settings, api, practising } = core;
+  const { db, now, emit, settings, api, practising, log } = core;
   const displayName = (row) =>
     row.name || row.profile_name || (row.username && `@${row.username}`) || formatPhone(row.wa_id) || 'WhatsApp customer';
   /** What to call someone in a message. A phone number or a username is no name to greet a person with. */
@@ -226,10 +226,13 @@ export function contactService(core) {
       return { ...view(contact), ...totals };
     },
 
-    add(input) {
-      const contact = this.fromPhone(input.phone, { name: input.name, source: 'added by you' });
-      this.update(contact.id, { ...input, phone: undefined });
-      return view(row(contact.id));
+    /** Someone who is already here only gets the details that were filled in. Nothing they have is emptied. */
+    add({ phone, ...input }) {
+      const total = () => db.get('SELECT count(*) AS n FROM contacts').n;
+      const before = total();
+      const contact = this.fromPhone(phone, { name: input.name, source: 'added by you' });
+      const filled = Object.fromEntries(Object.entries(input).filter(([, value]) => (typeof value === 'string' ? value.trim() : value)));
+      return { ...this.update(contact.id, filled), known: total() === before };
     },
 
     update(id, input) {
@@ -258,11 +261,20 @@ export function contactService(core) {
       const contact = row(id);
       if (!contact.demo) {
         const person = { waId: contact.wa_id, bsuid: contact.bsuid };
-        await (blocked ? api().block(person) : api().unblock(person));
+        await (blocked ? api().block(person) : api().unblock(person)).catch((error) => {
+          // WhatsApp only blocks people who wrote in the last day. The app turns the others away itself.
+          if (error.retry) throw error;
+          log.warn(`${blocked ? 'Block' : 'Unblock'} not taken over by WhatsApp: ${error.message}`);
+        });
       }
       db.run('UPDATE contacts SET blocked = ? WHERE id = ?', blocked, id);
       changed(id);
       return view(row(id));
+    },
+
+    /** Someone the shop blocked wrote anyway. Now that they just did, WhatsApp can keep them out. */
+    turnAway(contact) {
+      if (!contact.demo) api().block({ waId: contact.wa_id, bsuid: contact.bsuid }).catch((error) => log.warn(`Block not taken over by WhatsApp: ${error.message}`));
     },
 
     /** Deletes everything about a person, for privacy requests: orders, chats, calls and every file in them. */

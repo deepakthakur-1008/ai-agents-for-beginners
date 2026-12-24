@@ -1,7 +1,7 @@
 import { COUNTRIES, formatPhone, normalizePhone } from './lib/places.js';
 import { createRouter } from './lib/router.js';
 import { fail, newId, notFound, oneLine } from './lib/util.js';
-import { clearPractice, loadSample, preparePractice } from './sample.js';
+import { clearPractice, forgetSampleTexts, loadSample, preparePractice, sampleTexts } from './sample.js';
 import { STARTER_REPLIES, STARTER_RULES } from './starters.js';
 
 const pick = (object, keys) => Object.fromEntries(keys.map((key) => [key, object[key]]));
@@ -182,6 +182,7 @@ export function createRoutes(core) {
         if (!payments.methods({ practice: false }).length) fail('Choose how customers pay first. Test keys do not count, because no real money arrives.', { code: 'no_payments' });
       }
       settings.save('store', { status });
+      if (opening) forgetSampleTexts(core);
       if (opening && body.clear) await clearPractice(core);
       emit('mode.changed', {});
       return session(user);
@@ -373,7 +374,7 @@ export function createRoutes(core) {
     ['GET', '/home', 'staff', ({ user }) => ({ ...reports.home(user), alerts: alerts.list(), checklist: checklist(), startedToday: campaigns.startedToday() })],
     ['DELETE', '/alerts/:id', 'staff', ({ params }) => alerts.dismiss(params.id)],
     ['GET', '/reports', 'staff', ({ query }) => reports.overview(query)],
-    ['GET', '/settings', 'staff', () => ({ ...Object.fromEntries([...SECTIONS, 'whatsapp'].map((s) => [s, settings.visible(s)])), publicUrl: core.publicUrl(), chatLink: chatLink(), callLink: callLink().whatsapp, testKeys: payments.testKeys() })],
+    ['GET', '/settings', 'staff', () => ({ ...Object.fromEntries([...SECTIONS, 'whatsapp'].map((s) => [s, settings.visible(s)])), publicUrl: core.publicUrl(), chatLink: chatLink(), callLink: callLink().whatsapp, testKeys: payments.testKeys(), sampleTexts: sampleTexts(settings.get('store')).length > 0 })],
     ['PATCH', '/settings/:section', 'owner', ({ params, body }) => changeSettings(params.section, body)],
     ['POST', '/connection', 'owner', async ({ body }) => {
       const saved = connection.save(body);
@@ -382,7 +383,12 @@ export function createRoutes(core) {
       return saved;
     }],
     ['POST', '/connection/check', 'owner', async () => ({ steps: await connection.check() })],
-    ['POST', '/connection/live', 'owner', () => connection.goLive()],
+    ['POST', '/connection/live', 'owner', async () => {
+      const opening = practising();
+      const result = await connection.goLive();
+      if (opening && !practising()) forgetSampleTexts(core);
+      return result;
+    }],
     ['POST', '/connection/practice', 'owner', () => connection.backToPractice()],
     ['GET', '/profile', 'staff', () => api().profile()],
     ['PUT', '/profile', 'owner', async ({ body }) => {
@@ -417,7 +423,7 @@ export function createRoutes(core) {
     return [
       { id: 'try', done: real("SELECT 1 FROM contacts c JOIN conversations v ON v.contact_id = c.id JOIN messages m ON m.conversation_id = v.id WHERE c.source = 'practice' AND m.direction = 'in' LIMIT 1") },
       { id: 'product', done: real('SELECT 1 FROM products WHERE demo = 0 LIMIT 1') },
-      { id: 'store', done: Boolean(store.address || store.about || store.returns) },
+      { id: 'store', done: ['address', 'about', 'returns'].some((key) => store[key] && !sampleTexts(store).includes(key)) },
       { id: 'payments', done: real("SELECT 1 FROM settings WHERE key = 'payments'") },
       { id: 'open', done: !practising() },
       { id: 'live', done: !isPractice() },

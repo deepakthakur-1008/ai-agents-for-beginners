@@ -96,7 +96,7 @@ function Chat({ id, start, line }: { id: string; start: Start; line: Line }) {
         typingTimer.current = setTimeout(() => setTyping(false), 25_000);
       }
     }
-    if (['reconnected', 'mode.changed', 'settings.changed', 'message.removed'].includes(type)) void refetch();
+    if (['reconnected', 'mode.changed', 'settings.changed', 'message.removed', 'contact.changed'].includes(type)) void refetch();
   });
 
   // Opening the chat on the phone marks everything as read, which turns the shop's ticks blue.
@@ -158,8 +158,10 @@ function Chat({ id, start, line }: { id: string; start: Start; line: Line }) {
       >
         {typing && <div className="typing" aria-label="typing"><i /><i /><i /></div>}
       </Thread>
-      {!messages.length && <div className="phone-start">{REPLIES.map((reply) => <button key={reply} type="button" onClick={() => act({ type: 'text', text: reply })}>{reply}</button>)}</div>}
-      <PhoneComposer draft={draft} setDraft={setDraft} act={act} openLocation={() => setSheet({ kind: 'location' })} />
+      {!messages.length && !data.contact.blockedByShop && <div className="phone-start">{REPLIES.map((reply) => <button key={reply} type="button" onClick={() => act({ type: 'text', text: reply })}>{reply}</button>)}</div>}
+      {data.contact.blockedByShop
+        ? <p className="phone-blocked">The shop blocked this customer. Their messages and calls no longer arrive.</p>
+        : <PhoneComposer draft={draft} setDraft={setDraft} act={act} openLocation={() => setSheet({ kind: 'location' })} />}
       {sheet && (
         <Sheet title={titles[sheet.kind]} onClose={() => setSheet(null)}>
           {sheet.kind === 'list' && <ListSheet message={sheet.message!} done={done} />}

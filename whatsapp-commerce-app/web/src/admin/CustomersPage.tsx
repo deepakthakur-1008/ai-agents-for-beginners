@@ -3,7 +3,7 @@ import { useRef, useState } from 'react';
 import { Link, useLocation } from 'wouter';
 import { get, post, queryText, remove } from '../lib/api';
 import { downloadCsv, readContacts, type ImportRow } from '../lib/csv';
-import { count, listTime, money, plural, waLink } from '../lib/format';
+import { count, listTime, money, plural, toMajor, waLink } from '../lib/format';
 import { useDebounced } from '../lib/hooks';
 import type { Contact, Conversation } from '../lib/types';
 import { Avatar, Button, CheckBox, Dialog, Empty, Field, Input, Loading, Menu, Problem, Segmented, TextArea, ask, toast, toastError, useAction } from '../ui/kit';
@@ -44,7 +44,7 @@ export default function CustomersPage({ id }: { id: string | null }) {
     }
     downloadCsv('customers.csv', [
       ['Name', 'Phone', 'Email', 'Labels', 'Agreed to offers', 'Orders', `Spent (${currency})`, 'Address', 'Notes'],
-      ...people.map((c) => [c.name, c.phone, c.email, c.labels.map((l) => l.name).join(', '), c.marketing ? 'Yes' : 'No', c.orders ?? 0, money(c.spent ?? 0, currency), c.address, c.notes]),
+      ...people.map((c) => [c.name, c.phone, c.email, c.labels.map((l) => l.name).join(', '), c.marketing ? 'Yes' : 'No', c.orders ?? 0, toMajor(c.spent ?? 0, currency), c.address, c.notes]),
     ]);
   });
 
@@ -148,7 +148,11 @@ function Customer({ id, onClose }: { id: string; onClose: () => void }) {
 
 function AddCustomer({ onClose, onAdded }: { onClose: () => void; onAdded: (id: string) => void }) {
   const [form, setForm] = useState({ name: '', phone: '', email: '', address: '', marketing: false });
-  const [save, busy] = useAction(async () => onAdded((await post<Contact>('/contacts', form)).id), 'Customer added');
+  const [save, busy] = useAction(async () => {
+    const { id, known } = await post<Contact & { known: boolean }>('/contacts', form);
+    toast(known ? 'They were already in your list. What you filled in is saved.' : 'Customer added');
+    onAdded(id);
+  });
   return (
     <Dialog title="Add a customer" onClose={onClose} onSubmit={save} footer={<Button kind="primary" type="submit" busy={busy}>Add customer</Button>}>
       <div className="form">
@@ -199,7 +203,7 @@ function ImportCustomers({ onClose }: { onClose: () => void }) {
             <>
               <table className="mini-table">
                 <thead><tr><th>Name</th><th>Phone</th><th>Labels</th></tr></thead>
-                <tbody>{rows.slice(0, 5).map((r, index) => <tr key={index}><td>{r.name}</td><td>{r.phone}</td><td>{r.labels}</td></tr>)}</tbody>
+                <tbody>{rows.slice(0, 5).map((r, index) => <tr key={index}><td>{r.name}</td><td>{r.phone}</td><td>{r.labels.replaceAll(',', ', ')}</td></tr>)}</tbody>
               </table>
               {rows.length > 5 && <p className="hint">and {count(rows.length - 5)} more</p>}
               <CheckBox checked={agreed} onChange={setAgreed}>

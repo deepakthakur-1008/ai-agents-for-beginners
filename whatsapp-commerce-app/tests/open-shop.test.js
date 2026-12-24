@@ -161,6 +161,21 @@ test('opening can clear the practice data in one go', async () => {
   assert.equal((await world.api('GET', '/practice/customers')).length, 1, 'the practice phone still works');
 });
 
+test('the made-up words about the sample shop never reach real customers', async () => {
+  const world = await createWorld({ sample: true });
+  const checked = async () => (await world.api('GET', '/home')).checklist.find((step) => step.id === 'store').done;
+  assert.match((await world.visitor('GET', '/shop')).returns, /within 7 days/);
+  assert.equal((await world.api('GET', '/settings')).sampleTexts, true);
+  assert.equal(await checked(), false, 'sample text does not count as done');
+  await world.api('PATCH', '/settings/store', { about: 'We fire every bowl ourselves.' });
+  assert.equal(await checked(), true);
+  await world.api('POST', '/products', { name: 'Clay bowl', price: 45000 });
+  await world.api('POST', '/shop/status', { status: 'open' });
+  const shop = await world.visitor('GET', '/shop');
+  assert.deepEqual([shop.returns, shop.tagline, shop.about], ['', '', 'We fire every bowl ourselves.']);
+  assert.equal((await world.api('GET', '/settings')).sampleTexts, false);
+});
+
 test('a paused shop shows its products and takes no orders', async () => {
   const { world, buy } = await openShop();
   await world.api('POST', '/shop/status', { status: 'paused' });

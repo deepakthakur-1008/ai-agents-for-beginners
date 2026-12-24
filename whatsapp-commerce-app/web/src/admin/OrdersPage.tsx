@@ -8,11 +8,12 @@ import { get, patch, post } from '../lib/api';
 import { count, dateTime, fullDate, listTime, money } from '../lib/format';
 import { useDebounced, useMedia } from '../lib/hooks';
 import type { ConversationDetails, Order, OrderStatus } from '../lib/types';
-import { Button, CheckBox, Dialog, Empty, Field, IconButton, Input, Loading, Pill, Problem, Segmented, TextArea, ask, copy, toast, toastError, useAction } from '../ui/kit';
+import { Button, CheckBox, Dialog, Empty, Field, IconButton, Input, Loading, Pill, Problem, Segmented, ask, copy, toast, toastError, useAction } from '../ui/kit';
 import { CreateOrder, Thumb } from './chats/selling';
 import { useLeftCarts, useMe, useOrder, useOrders } from './data';
 import { LeftCarts } from './LeftCarts';
 import { ORDER_STATUS, PaymentPill, StatusPill } from './orders';
+import { NoteBox } from './NoteBox';
 import { PickCustomer } from './PickCustomer';
 import './orders.css';
 
@@ -199,7 +200,9 @@ function OrderDetails({ id, onClose }: { id: string; onClose: () => void }) {
             <p className="tracking"><Truck aria-hidden /> {[order.courier, order.trackingNumber].filter(Boolean).join(', ')} {order.trackingUrl && <a href={order.trackingUrl} target="_blank" rel="noopener noreferrer" className="no-print">Track it</a>}</p>
           )}
         </section>
-        <Note key={order.id} order={order} />
+        <section className={order.note ? undefined : 'no-print'}>
+          <NoteBox key={order.id} label="Note" hint="For you and your team. It is also printed." max={500} saved={order.note} onSave={(note) => patch(`/orders/${order.id}`, { note })} />
+        </section>
         <section className="buttons no-print">
           {tells('placed') && order.paymentStatus === 'pending' && order.status !== 'cancelled' && <Button small icon={BellRing} onClick={() => run('remind', 'Payment reminder sent')}>Ask for payment again</Button>}
           {order.paymentStatus === 'pending' && order.status !== 'new' && order.status !== 'cancelled' && <Button small icon={Banknote} onClick={markPaid}>Mark as paid</Button>}
@@ -240,17 +243,5 @@ function SendOrder({ order, tell, busy, onClose, onSend }: { order: Order; tell:
         <Field label="Tracking link" optional hint="The customer gets a button that opens it."><Input type="url" value={values.trackingUrl} onChange={set('trackingUrl')} placeholder="https://" /></Field>
       </div>
     </Dialog>
-  );
-}
-
-function Note({ order }: { order: Order }) {
-  const [text, setText] = useState(order.note);
-  const save = () => {
-    if (text.trim() !== order.note) patch(`/orders/${order.id}`, { note: text }).then(() => toast('Note saved'), toastError);
-  };
-  return (
-    <section className={text ? undefined : 'no-print'}>
-      <Field label="Note" hint={order.note ? undefined : 'For you and your team. It is also printed.'}><TextArea value={text} onChange={(event) => setText(event.target.value)} onBlur={save} max={500} /></Field>
-    </section>
   );
 }

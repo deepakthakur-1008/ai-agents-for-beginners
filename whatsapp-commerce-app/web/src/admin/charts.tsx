@@ -131,8 +131,8 @@ export function RankedBars({ rows, value }: { rows: { name: string; amount: numb
   const most = Math.max(1, ...rows.map((r) => r.amount));
   return (
     <ol className="ranked">
-      {rows.map((r) => (
-        <li key={r.name}>
+      {rows.map((r, index) => (
+        <li key={index}>
           <span>{r.name}{r.note && <small> {r.note}</small>}</span>
           <b>{value(r.amount)}</b>
           <i style={{ width: `${Math.max(0.6, (r.amount / most) * 100)}%` }} />

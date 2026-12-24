@@ -5,8 +5,9 @@ import { Link } from 'wouter';
 import { get, patch, post } from '../lib/api';
 import { dateOf, money, plural } from '../lib/format';
 import type { Contact, Label, Order } from '../lib/types';
-import { Avatar, Button, Field, IconButton, Input, LabelTag, Pill, Popover, Switch, TextArea, cx, toast, toastError, useAction } from '../ui/kit';
+import { Avatar, Button, Field, IconButton, Input, LabelTag, Pill, Popover, Switch, TextArea, cx, toastError, useAction } from '../ui/kit';
 import { useLabels, useMe } from './data';
+import { NoteBox } from './NoteBox';
 import { StatusPill } from './orders';
 
 export const useContact = (id: string) => useQuery({ queryKey: ['contact', id], queryFn: () => get<Contact & { recentOrders: Order[] }>(`/contacts/${id}`) });
@@ -39,7 +40,9 @@ export function ContactInfo({ contact, children }: { contact: Contact; children?
         </section>
       )}
       <Labels contact={contact} />
-      <Notes key={contact.id} contact={contact} />
+      <section>
+        <NoteBox key={contact.id} label="Notes about this customer" hint="Only your team sees this." placeholder="Likes blue. Has a dog, so deliver to the side gate." saved={contact.notes} onSave={(notes) => patch(`/contacts/${contact.id}`, { notes })} />
+      </section>
       <section>
         <h3>Orders</h3>
         {data?.recentOrders.length ? (
@@ -66,9 +69,12 @@ export function ContactInfo({ contact, children }: { contact: Contact; children?
 }
 
 function EditContact({ contact, onDone }: { contact: Contact; onDone: () => void }) {
-  const [values, setValues] = useState({ name: contact.savedName || contact.profileName, email: contact.email, address: contact.address });
+  const shown = contact.savedName || contact.profileName;
+  const [values, setValues] = useState({ name: shown, email: contact.email, address: contact.address });
   const [save, busy] = useAction(async () => {
-    await patch(`/contacts/${contact.id}`, values);
+    // A name that was left alone keeps following the one they use on WhatsApp.
+    const { name, ...rest } = values;
+    await patch(`/contacts/${contact.id}`, { ...rest, ...(name !== shown && { name }) });
     onDone();
   }, 'Saved');
   return (
@@ -111,18 +117,6 @@ function Labels({ contact }: { contact: Contact }) {
         </Popover>
       </h3>
       {contact.labels.length ? <p className="label-list">{contact.labels.map((l) => <LabelTag key={l.id} {...l} />)}</p> : <p className="hint">Group customers, for example Regular or Wholesale.</p>}
-    </section>
-  );
-}
-
-function Notes({ contact }: { contact: Contact }) {
-  const [text, setText] = useState(contact.notes);
-  const save = () => {
-    if (text.trim() !== contact.notes) patch(`/contacts/${contact.id}`, { notes: text }).then(() => toast('Note saved'), toastError);
-  };
-  return (
-    <section>
-      <Field label="Notes about this customer" hint="Only your team sees this."><TextArea value={text} onChange={(event) => setText(event.target.value)} onBlur={save} placeholder="Likes blue. Has a dog, so deliver to the side gate." /></Field>
     </section>
   );
 }

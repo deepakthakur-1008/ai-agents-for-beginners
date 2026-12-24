@@ -48,6 +48,7 @@ export function OpenShop({ onClose }: { onClose: () => void }) {
       <div className="form">
         <p>From now on orders are real. Customers can buy your {plural(own, 'product')} at <b className="address">{address}</b>.</p>
         {!settings.publicUrl.startsWith('https://') && <p className="warning">This app still runs on your own computer, so only you can open that address. The file GO-LIVE.md, in the docs folder, shows how to put it online.</p>}
+        {settings.sampleTexts && <p>The made-up text about your shop comes off your website. <Link href="/settings/shop" onClick={onClose}>Write your own</Link> whenever you like.</p>}
         {!connected && <p>WhatsApp can wait. New orders show up here, and the app writes each update for you to send from your own WhatsApp.</p>}
         <CheckBox checked={clear} onChange={setClear}>
           Delete the practice data

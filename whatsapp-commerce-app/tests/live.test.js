@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
+import { HOUR } from '../core/lib/time.js';
 import { fakeMeta } from './helpers/meta.js';
 import { createWorld } from './helpers/world.js';
 
@@ -158,17 +159,33 @@ test('a broadcast slows down when WhatsApp asks, and stops on a serious problem'
   assert.match(stopped.recipients.map((r) => r.reason).join(' '), /payment/i);
 });
 
-test('blocking works on WhatsApp too, and a blocked person’s messages are quiet', async () => {
+test('blocking works on WhatsApp too, and a blocked person’s messages do not arrive', async () => {
   const { meta, world } = await liveWorld();
   world.core.webhook(meta.incoming({ type: 'text', text: { body: 'Hello' } }));
   await world.pass();
   await world.api('POST', `/contacts/${from(world).id}/block`, { blocked: true });
   const request = meta.requests.find((r) => r.path === '/111/block_users');
   assert.deepEqual(request.body.block_users, [{ user: '919811122233' }]);
-  const before = meta.sent().length;
+  const before = [meta.sent().length, world.thread(from(world)).length];
   world.core.webhook(meta.incoming({ type: 'text', text: { body: 'Let me in' } }));
   await world.pass();
-  assert.equal(meta.sent().length, before);
+  assert.deepEqual([meta.sent().length, world.thread(from(world)).length], before);
+});
+
+test('someone who has not written today can be blocked too', async () => {
+  const { meta, world } = await liveWorld();
+  world.core.webhook(meta.incoming({ type: 'text', text: { body: 'Hello' } }));
+  await world.pass(48 * HOUR);
+  meta.refuseBlock = { code: 139100, message: 'Failed to block some users' };
+  const { blocked } = await world.api('POST', `/contacts/${from(world).id}/block`, { blocked: true });
+  assert.equal(blocked, true, 'the app keeps them out by itself');
+  meta.refuseBlock = null;
+  const tries = () => meta.requests.filter((r) => r.path === '/111/block_users' && r.method === 'POST').length;
+  assert.equal(tries(), 1);
+  world.core.webhook(meta.incoming({ type: 'text', text: { body: 'Hello again' } }));
+  await world.pass();
+  assert.equal(tries(), 2, 'WhatsApp is asked again once it can be done');
+  assert.equal(world.thread(from(world)).filter((m) => m.direction === 'in').length, 1);
 });
 
 test('login codes are not shown in the inbox', async () => {

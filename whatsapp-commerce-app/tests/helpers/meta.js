@@ -7,6 +7,8 @@ export function fakeMeta() {
     templates: [],
     /** Set to an error object to refuse the next message. */
     refuse: null,
+    /** Set to an error object to refuse blocking people. */
+    refuseBlock: null,
     calls: () => requests.filter((r) => r.path === '/111/calls').map((r) => r.body),
     /** What was last saved as the settings for calls. */
     calling: null,
@@ -64,7 +66,7 @@ export function fakeMeta() {
         return json({ success: true });
       }
       if (path === '/111/call_permissions') return json({ messaging_product: 'whatsapp', ...meta.permission });
-      if (path === '/111/block_users') return json({ block_users: { added_users: [] } });
+      if (path === '/111/block_users') return meta.refuseBlock ? json({ error: meta.refuseBlock }, 400) : json({ block_users: { added_users: [] } });
       if (path.startsWith('/file')) return json({ url: `https://lookaside.fbsbx.com/whatsapp_business/attachments/?mid=${path.slice(1)}`, mime_type: 'image/jpeg' });
       return error(100, `Unsupported request ${options.method} ${path}`);
     },

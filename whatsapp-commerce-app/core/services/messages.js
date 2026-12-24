@@ -196,11 +196,12 @@ export function messageService({ db, now, emit, api, contacts, conversations, me
       conversations.changed(conversationId);
     },
 
-    /** Saves a message from a customer. Returns null when Meta sends the same one twice. */
+    /** Saves a message from a customer. Returns null when Meta sends the same one twice, or the shop blocked them. */
     receive(event) {
       return db.tx(() => {
         if (byWamid(event.wamid)) return null;
         const contact = contacts.resolve(event.from);
+        if (contact.blocked) return void contacts.turnAway(contact);
         const conversation = conversations.ensure(contact.id);
         const first = !conversation.last_inbound_at;
         const content = { ...event.content, ...(event.forwarded && { forwarded: true }), ...(event.product && { about: event.product }) };
@@ -208,9 +209,9 @@ export function messageService({ db, now, emit, api, contacts, conversations, me
         const at = Math.min(event.at, now());
         const id = insert({ conversation, direction: 'in', message: content, wamid: event.wamid, replyTo: event.replyTo, at });
         db.run(
-          `UPDATE conversations SET last_inbound_at = max(coalesce(last_inbound_at, 0), ?), unread = unread + ?, archived = 0,
+          `UPDATE conversations SET last_inbound_at = max(coalesce(last_inbound_at, 0), ?), unread = unread + 1, archived = 0,
              referral = coalesce(?, referral), free_until = CASE WHEN ? THEN ? ELSE free_until END WHERE id = ?`,
-          at, contact.blocked ? 0 : 1, event.referral && JSON.stringify(event.referral), Boolean(event.referral), at + 72 * HOUR, conversation.id,
+          at, event.referral && JSON.stringify(event.referral), Boolean(event.referral), at + 72 * HOUR, conversation.id,
         );
         const message = announce(id);
         return { message, contact, conversation: conversations.row(conversation.id), first };

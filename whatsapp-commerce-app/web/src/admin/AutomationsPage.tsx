@@ -16,11 +16,11 @@ function useSaver() {
   const { owner } = useMe();
   return {
     owner,
-    save: (values: { [K in keyof Automations]?: Partial<Automations[K]> }) => patch('/settings/automations', values).catch(toastError),
+    save: (values: { [K in keyof Automations]?: Partial<Automations[K]> }) => patch('/settings/automations', values).then(() => true, (error) => (toastError(error), false)),
   };
 }
 
-function Section({ icon: Icon, title, text, checked, onChange, disabled, children }: { icon: LucideIcon; title: string; text: string; checked?: boolean; onChange?: (on: boolean) => void; disabled?: boolean; children?: ReactNode }) {
+function Section({ icon: Icon, title, text, checked, onChange, disabled, children }: { icon: LucideIcon; title: string; text: string; checked?: boolean; onChange?: (on: boolean) => unknown; disabled?: boolean; children?: ReactNode }) {
   return (
     <section className="panel automation">
       <span className="automation-icon"><Icon aria-hidden /></span>
@@ -33,11 +33,15 @@ function Section({ icon: Icon, title, text, checked, onChange, disabled, childre
 }
 
 /** A text that is saved when you leave the box. */
-function SavedText({ label, hint, value, max, onSave, disabled }: { label: string; hint?: string; value: string; max: number; onSave: (text: string) => Promise<unknown>; disabled: boolean }) {
+function SavedText({ label, hint, value, max, onSave, disabled }: { label: string; hint?: string; value: string; max: number; onSave: (text: string) => Promise<boolean>; disabled: boolean }) {
   const [text, setText] = useState(value);
+  const leave = async () => {
+    if (!text.trim()) return setText(value);
+    if (text !== value && (await onSave(text))) toast('Saved');
+  };
   return (
     <Field label={label} hint={hint}>
-      <TextArea value={text} max={max} disabled={disabled} onChange={(event) => setText(event.target.value)} onBlur={() => text.trim() && text !== value && onSave(text).then(() => toast('Saved'))} />
+      <TextArea value={text} max={max} disabled={disabled} onChange={(event) => setText(event.target.value)} onBlur={() => void leave()} />
     </Field>
   );
 }
@@ -99,7 +103,7 @@ export default function AutomationsPage() {
             <Field label="Add an offer code">
               <Select value={cart.coupon} disabled={!owner} onChange={(event) => save({ cart: { coupon: event.target.value } })}>
                 <option value="">No offer</option>
-                {coupons.filter((c) => c.active || c.code === cart.coupon).map((c) => <option key={c.code} value={c.code}>{c.code}, {c.label}</option>)}
+                {coupons.filter((c) => (c.active && (practising || !c.practice)) || c.code === cart.coupon).map((c) => <option key={c.code} value={c.code}>{c.code}, {c.label}</option>)}
               </Select>
             </Field>
           </div>

@@ -9,6 +9,8 @@ import { useMe } from '../data';
 const DETAILS: [string, string][] = [['name', 'Customer’s name'], ['store', 'Shop name'], ['offer', 'Offer'], ['code', 'Offer code'], ['date', 'Date']];
 const LANGUAGES = ['en', 'en_GB', 'en_US', 'hi', 'bn', 'gu', 'kn', 'ml', 'mr', 'pa', 'ta', 'te', 'ur', 'ar', 'id', 'ms', 'es', 'es_MX', 'pt_BR', 'pt_PT', 'fr', 'de', 'it', 'nl', 'tr', 'ru', 'sw', 'ha', 'zu', 'af', 'vi', 'th', 'zh_CN', 'ja', 'ko'];
 const languages = new Intl.DisplayNames('en', { type: 'language' });
+/** Offers need a way out. Updates about an order do not. */
+const STOP: NewButton = { type: 'QUICK_REPLY', title: 'Stop offers', value: '' };
 
 interface NewButton { type: 'QUICK_REPLY' | 'URL' | 'PHONE_NUMBER' | 'VOICE_CALL'; title: string; value: string }
 /** What each kind of button needs besides its text. */
@@ -23,7 +25,7 @@ export function NewTemplate({ onClose }: { onClose: () => void }) {
   const picker = useRef<HTMLInputElement>(null);
   const [form, setForm] = useState({ name: '', category: 'MARKETING', language: 'en', header: 'none', heading: '', photo: '', text: '', footer: '' });
   const [examples, setExamples] = useState<Record<string, string>>({ name: 'Asha', store: store.name });
-  const [buttons, setButtons] = useState<NewButton[]>([{ type: 'QUICK_REPLY', title: 'Stop offers', value: '' }]);
+  const [buttons, setButtons] = useState<NewButton[]>([STOP]);
   const [asksToCall, setAsksToCall] = useState(false);
   const change = (values: Partial<typeof form>) => setForm((now) => ({ ...now, ...values }));
   const names = [...new Set([...form.text.matchAll(/\{\{(\w+)\}\}/g)].map((m) => m[1]!))];
@@ -36,6 +38,11 @@ export function NewTemplate({ onClose }: { onClose: () => void }) {
       box.focus();
       box.setSelectionRange(at + name.length + 4, at + name.length + 4);
     });
+  };
+  const setCategory = (category: string) => {
+    change({ category });
+    if (category === 'MARKETING' && !buttons.length) setButtons([STOP]);
+    if (category === 'UTILITY') setButtons(buttons.filter((b) => b !== STOP));
   };
   const setButton = (index: number, values: Partial<NewButton>) => setButtons(buttons.with(index, { ...buttons[index]!, ...values }));
   const filled = form.text.replace(/\{\{(\w+)\}\}/g, (_, name: string) => examples[name] || `[${name}]`);
@@ -64,7 +71,7 @@ export function NewTemplate({ onClose }: { onClose: () => void }) {
             <Field label="Language"><Select value={form.language} onChange={(event) => change({ language: event.target.value })}>{LANGUAGES.map((code) => <option key={code} value={code}>{languages.of(code.replace('_', '-'))}</option>)}</Select></Field>
           </div>
           <Field label="What is it for?" hint={form.category === 'MARKETING' ? 'For sales, new products and reminders. Only goes to people who agreed to offers.' : 'For something the customer already asked for or bought. If it reads like an advert, WhatsApp files it as an offer.'}>
-            <Segmented label="What is it for?" value={form.category} onChange={(category) => change({ category })} options={[{ value: 'MARKETING', label: 'Offer or news' }, { value: 'UTILITY', label: 'Update about an order or booking' }]} wrap />
+            <Segmented label="What is it for?" value={form.category} onChange={setCategory} options={[{ value: 'MARKETING', label: 'Offer or news' }, { value: 'UTILITY', label: 'Update about an order or booking' }]} wrap />
           </Field>
           <Field label="At the top">
             <Segmented label="At the top" value={form.header} onChange={(value) => change({ header: value })} options={[{ value: 'none', label: 'Nothing' }, { value: 'text', label: 'Heading' }, { value: 'image', label: 'Photo' }]} />

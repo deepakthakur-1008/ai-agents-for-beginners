@@ -181,9 +181,10 @@ export function templateService({ db, now, emit, api, settings, publicUrl, media
     if (names.some(isPosition)) fail('Give each detail a name, such as {{name}}, instead of a number.');
     if (names.some((n) => !/^[a-z][a-z0-9_]*$/.test(n))) fail('Use small letters in details, for example {{first_name}}.');
     const components = [];
-    if (input.header?.type === 'text' && input.header.text) {
-      if (placeholders(input.header.text).length) fail('Keep the heading plain, without details.');
-      components.push({ type: 'HEADER', format: 'TEXT', text: oneLine(input.header.text, LIMITS.header) });
+    if (input.header?.type === 'text') {
+      const heading = oneLine(input.header.text, LIMITS.header) || fail('Write the heading, or choose to have nothing at the top.');
+      if (placeholders(heading).length) fail('Keep the heading plain, without details.');
+      components.push({ type: 'HEADER', format: 'TEXT', text: heading });
     }
     if (input.header?.type === 'image') {
       if (!input.header.media) fail('Choose a photo.');

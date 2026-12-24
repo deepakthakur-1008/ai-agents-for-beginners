@@ -16,6 +16,7 @@
 .phone-start { display: flex; flex-wrap: wrap; justify-content: center; gap: 7px; padding: 10px; border-top: 1px solid var(--line); }
 .phone-start button { padding: 7px 13px; border: 1px solid var(--primary); border-radius: 99px; background: none; color: var(--primary-ink); font-weight: 600; font-size: 14px; }
 .phone-start button:hover { background: var(--primary-soft); }
+.phone-blocked { padding: 14px 18px calc(14px + env(safe-area-inset-bottom)); border-top: 1px solid var(--line); color: var(--ink-3); text-align: center; }
 .phone-write { display: flex; align-items: center; gap: 4px; padding: 8px calc(8px + env(safe-area-inset-right)) calc(8px + env(safe-area-inset-bottom)) 6px; border-top: 1px solid var(--line); }
 .phone-write .input { flex: 1; border-radius: 22px; padding-inline: 16px; }
 .icon-btn.send { background: var(--primary); color: var(--on-primary); border-radius: 50%; }

@@ -41,6 +41,16 @@ const PEOPLE = [
   { key: 'priya', name: 'Priya', username: 'priya.makes', offers: false, labels: [] },
 ];
 
+const TEXTS = {
+  tagline: 'Handmade things for a warmer home',
+  about: 'We work with small workshops to bring you pottery, lamps and textiles that are made to last.',
+  returns: 'Send anything back within 7 days if it is not right for you.',
+};
+/** Which words about the shop are still the made-up ones. */
+export const sampleTexts = (store) => Object.keys(TEXTS).filter((key) => store[key] === TEXTS[key]);
+/** Real customers must never read them, least of all the promise about returns. */
+export const forgetSampleTexts = ({ settings }) => settings.save('store', Object.fromEntries(sampleTexts(settings.get('store')).map((key) => [key, ''])));
+
 const ADDRESSES = ['12 Lake View Road, Flat 4', '7 Garden Street', '88 Hill Road, 2nd floor', '3 Station Lane', '41 Park Avenue', '19 Market Square'];
 
 /** The customer you play on the practice phone. */
@@ -259,11 +269,7 @@ export async function loadSample(core) {
   db.run('UPDATE carts SET created_at = ?, updated_at = ? WHERE id = ?', now() - 3 * HOUR, now() - 3 * HOUR, waiting.id);
   for (const cart of [left, waiting]) core.jobs.cancel(`cart:${cart.id}`);
 
-  settings.save('store', {
-    ...(!settings.get('store').tagline && { tagline: 'Handmade things for a warmer home' }),
-    ...(!settings.get('store').about && { about: 'We work with small workshops to bring you pottery, lamps and textiles that are made to last.' }),
-    ...(!settings.get('store').returns && { returns: 'Send anything back within 7 days if it is not right for you.' }),
-  });
+  settings.save('store', Object.fromEntries(Object.entries(TEXTS).filter(([key]) => !settings.get('store')[key])));
   emit('products.changed', {});
   emit('conversation.changed', {});
   emit('mode.changed', {});

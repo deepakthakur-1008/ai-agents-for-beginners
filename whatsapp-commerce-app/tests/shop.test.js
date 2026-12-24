@@ -306,3 +306,13 @@ test('stock sold while a product is being edited stays sold, and a favourite lea
   await world.api('PATCH', `/products/${tea.id}`, { name: 'Green tea', price: 25000, first: false });
   assert.deepEqual(await names(), ['Coffee', 'Green tea']);
 });
+
+test('adding someone who is already a customer keeps what is known about them', async () => {
+  const world = await createWorld();
+  const first = await world.api('POST', '/contacts', { name: 'Uma Rao', phone: '+44 7700 900888', email: 'uma@example.com', address: '4 Temple Road', marketing: true });
+  assert.equal(first.known, false);
+  const again = await world.api('POST', '/contacts', { name: 'Uma R', phone: '07700 900888'.replace(/^0/, '+44'), email: '', address: '', marketing: false });
+  assert.equal(again.known, true);
+  assert.equal(again.id, first.id);
+  assert.deepEqual([again.name, again.email, again.address, again.marketing], ['Uma R', 'uma@example.com', '4 Temple Road', true]);
+});

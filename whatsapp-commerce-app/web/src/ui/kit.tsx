@@ -198,14 +198,25 @@ export function TextArea({ inputRef, max, className, value, ...rest }: TextAreaP
   );
 }
 
-export function Switch({ checked, onChange, label, hint, disabled }: { checked: boolean; onChange: (value: boolean) => void; label: ReactNode; hint?: ReactNode; disabled?: boolean }) {
+/** Moves at once, also when the change still has to be saved. If saving fails it moves back. */
+export function Switch({ checked, onChange, label, hint, disabled }: { checked: boolean; onChange: (value: boolean) => unknown; label: ReactNode; hint?: ReactNode; disabled?: boolean }) {
+  const [wanted, setWanted] = useState<boolean | null>(null);
+  const timer = useRef<ReturnType<typeof setTimeout>>(undefined);
+  useEffect(() => setWanted(null), [checked]);
+  useEffect(() => () => clearTimeout(timer.current), []);
+  const change = (value: boolean) => {
+    setWanted(value);
+    clearTimeout(timer.current);
+    // The saved value usually arrives a moment after the answer, so wait for it before giving up.
+    void Promise.resolve(onChange(value)).finally(() => (timer.current = setTimeout(() => setWanted(null), 1500)));
+  };
   return (
     <label className={cx('switch', disabled && 'disabled')}>
       <span className="switch-text">
         <span>{label}</span>
         {hint && <small>{hint}</small>}
       </span>
-      <input type="checkbox" role="switch" checked={checked} disabled={disabled} onChange={(event) => onChange(event.target.checked)} />
+      <input type="checkbox" role="switch" checked={wanted ?? checked} disabled={disabled} onChange={(event) => change(event.target.checked)} />
       <span className="track" aria-hidden />
     </label>
   );

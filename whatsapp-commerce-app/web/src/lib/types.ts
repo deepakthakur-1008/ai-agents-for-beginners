@@ -352,4 +352,6 @@ export interface Settings {
   callLink: string | null;
   /** Payment companies that are switched on with keys that only take pretend money. */
   testKeys: string[];
+  /** The words about the shop are still the made-up ones of the sample shop. */
+  sampleTexts: boolean;
 }
