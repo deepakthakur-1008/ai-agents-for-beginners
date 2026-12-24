@@ -6,6 +6,9 @@ export class ApiError extends Error {
   }
 }
 
+/** For react-query: try once more after a hiccup, but not after a clear answer such as "not found". */
+export const retry = (failures: number, error: Error) => failures < 1 && !(error instanceof ApiError && error.status >= 400 && error.status < 500);
+
 async function read<T>(request: Promise<Response>): Promise<T> {
   let response: Response;
   try {

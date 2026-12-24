@@ -22,7 +22,7 @@
 .swatches button[aria-pressed='true'] { outline: 2px solid var(--ink); outline-offset: 2px; }
 .swatches svg { width: 20px; height: 20px; }
 .own-color { position: relative; display: inline-flex; align-items: center; height: 38px; padding: 0 16px; border: 1px solid var(--line); border-radius: 99px; font-weight: 600; font-size: 14px; cursor: pointer; }
-.own-color[style] { color: #fff; border-color: transparent; }
+.own-color[style] { border-color: transparent; }
 .own-color input { position: absolute; inset: 0; width: 100%; height: 100%; opacity: 0; cursor: pointer; }
 
 .days li { display: flex; align-items: center; justify-content: space-between; gap: 12px; min-height: 58px; border-top: 1px solid var(--line); }

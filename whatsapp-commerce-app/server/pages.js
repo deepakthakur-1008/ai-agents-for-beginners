@@ -1,5 +1,6 @@
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
+import { brandStyle, textOn } from '../core/lib/color.js';
 import { toMajor } from '../core/lib/money.js';
 import { clip } from '../core/lib/util.js';
 
@@ -12,11 +13,14 @@ const readable = (part) => {
 };
 const escape = (text) => String(text ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
 
+const SHOP_PAGES = /^\/shop(\/(p\/[^/]+|cart(\/[^/]+)?|checkout|orders|order\/[^/]+|privacy|returns))?$/;
+
 /** Store pages carry their title, picture and price in the page itself, so WhatsApp, Google and others can show a preview. */
 export function createPages(core, distDir) {
   const template = (name) => readFileSync(join(distDir, `${name}.html`), 'utf8');
 
-  function shopHead(path) {
+  function shopHead(asked) {
+    const path = asked.replace(/\/+$/, '');
     const store = core.settings.get('store');
     const base = core.publicUrl();
     const slug = path.match(/^\/shop\/p\/([^/]+)$/)?.[1];
@@ -31,6 +35,7 @@ export function createPages(core, distDir) {
       `<title>${escape(title)}</title>`,
       `<meta name="description" content="${escape(description)}">`,
       `<meta name="theme-color" content="${escape(store.color)}">`,
+      `<style>${brandStyle(store.color)}</style>`,
       hidden
         ? '<meta name="robots" content="noindex">'
         : [
@@ -60,7 +65,7 @@ export function createPages(core, distDir) {
       };
       tags.push(`<script type="application/ld+json">${JSON.stringify(data).replace(/</g, '\\u003c')}</script>`);
     }
-    return { head: tags.join('\n    '), missing: Boolean(slug && !product) };
+    return { head: tags.join('\n    '), missing: Boolean(slug && !product) || !SHOP_PAGES.test(path) };
   }
 
   return {
@@ -81,7 +86,7 @@ export function createPages(core, distDir) {
       const store = core.settings.get('store');
       // Without a phone number there is nobody to chat with, so the button opens the shop.
       const link = new URL(core.chatLink() ?? '/shop', core.publicUrl()).href;
-      const config = { link, color: store.color, name: store.name };
+      const config = { link, color: store.color, ink: textOn(store.color) };
       return `(${widgetCode.toString()})(${JSON.stringify(config).replace(/</g, '\\u003c')});`;
     },
   };
@@ -99,6 +104,6 @@ function widgetCode(config) {
   link.textContent = label;
   link.setAttribute('aria-label', `${label} on WhatsApp`);
   const side = script && script.dataset.side === 'left' ? 'left' : 'right';
-  link.style.cssText = `position:fixed;bottom:20px;${side}:20px;z-index:2147483000;padding:14px 20px;border-radius:999px;background:${config.color};color:#fff;font:600 15px/1.2 system-ui,sans-serif;text-decoration:none;box-shadow:0 6px 20px rgba(0,0,0,.22)`;
+  link.style.cssText = `position:fixed;bottom:20px;${side}:20px;z-index:2147483000;padding:14px 20px;border-radius:999px;background:${config.color};color:${config.ink};font:600 15px/1.2 system-ui,sans-serif;text-decoration:none;box-shadow:0 6px 20px rgba(0,0,0,.22)`;
   document.body.appendChild(link);
 }

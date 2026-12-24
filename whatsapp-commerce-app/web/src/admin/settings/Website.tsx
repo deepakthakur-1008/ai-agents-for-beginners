@@ -2,6 +2,7 @@ import { Download, ExternalLink, Link2 } from 'lucide-react';
 import { useState } from 'react';
 import { Link } from 'wouter';
 import { post } from '../../lib/api';
+import { textOn } from '../../lib/format';
 import { Button, Field, Input, Segmented, copy, toastError, useAction } from '../../ui/kit';
 import { useMe, useSettings } from '../data';
 import { CopyLine } from './Payments';
@@ -71,7 +72,7 @@ export function WebsiteSettings() {
               <Field label="Where"><Segmented label="Where" value={button.side} onChange={(side) => setButton({ ...button, side })} options={[{ value: 'left', label: 'Bottom left' }, { value: 'right', label: 'Bottom right' }]} /></Field>
             </div>
             <Field label="First message"><Input value={button.text} onChange={(event) => setButton({ ...button, text: event.target.value })} maxLength={200} /></Field>
-            <p className={`button-preview ${button.side}`}><span style={{ background: store.color }}>{button.label || 'Chat with us'}</span></p>
+            <p className={`button-preview ${button.side}`}><span style={{ background: store.color, color: textOn(store.color) }}>{button.label || 'Chat with us'}</span></p>
             <CopyLine label="Paste this line into your website, just before </body>" text={snippet} hint="In Shopify, Wix or WordPress, look for “custom code” or “custom HTML”." />
           </Panel>
           <Panel title="WhatsApp catalog, Instagram and Google" text="Show the same products there. Prices and stock follow your shop by themselves.">

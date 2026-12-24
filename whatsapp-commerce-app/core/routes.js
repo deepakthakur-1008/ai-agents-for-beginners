@@ -43,6 +43,7 @@ export function createRoutes(core) {
       canFindOrders: codes.available(),
       categories: products.categories(),
       payments: payments.methods(),
+      recordsCalls: settings.get('calls').recording.enabled,
       practice: practising(),
       paused: store.status === 'paused',
       chat: chatLink(),

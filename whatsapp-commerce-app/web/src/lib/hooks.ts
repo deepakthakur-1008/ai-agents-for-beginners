@@ -58,6 +58,13 @@ export function remember(key: string, value: unknown) {
   watchers.forEach((tell) => tell());
 }
 
+// Another tab changed something, such as the cart.
+window.addEventListener('storage', ({ key }) => {
+  if (key) kept.delete(key);
+  else kept.clear();
+  watchers.forEach((tell) => tell());
+});
+
 const watch = (tell: () => void) => {
   watchers.add(tell);
   return () => void watchers.delete(tell);
@@ -66,5 +73,6 @@ const watch = (tell: () => void) => {
 /** Like useState, but remembered in this browser and shared by everything that uses the same key. */
 export function useStored<T>(key: string, initial: T) {
   const value = useSyncExternalStore(watch, () => recall(key, initial));
-  return [value, (next: T) => remember(key, next)] as const;
+  const set = (next: T | ((now: T) => T)) => remember(key, next instanceof Function ? next(recall(key, initial)) : next);
+  return [value, set] as const;
 }

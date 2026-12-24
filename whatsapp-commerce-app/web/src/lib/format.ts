@@ -1,5 +1,7 @@
 import { currencyDigits, formatMoney, toMajor, toMinor } from '../../../core/lib/money.js';
 
+export { textOn } from '../../../core/lib/color.js';
+
 export { toMajor };
 
 export const money = (amount: number, currency: string): string => formatMoney(amount, currency);

@@ -1,14 +1,14 @@
 import { QueryClient, QueryClientProvider, useQuery } from '@tanstack/react-query';
 import { StrictMode, useEffect, useState } from 'react';
 import { createRoot } from 'react-dom/client';
-import { get } from '../lib/api';
+import { get, retry } from '../lib/api';
 import { startTheme } from '../lib/theme';
 import type { Session } from '../lib/types';
 import { Loading, Questions, Toasts } from '../ui/kit';
 import { Phone } from './Phone';
 
 startTheme();
-const client = new QueryClient({ defaultOptions: { queries: { retry: 1, staleTime: 30_000 } } });
+const client = new QueryClient({ defaultOptions: { queries: { retry, staleTime: 30_000 } } });
 
 /** The practice phone on its own, so it can be opened on a real phone next to the computer. */
 function App() {

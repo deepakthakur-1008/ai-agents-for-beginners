@@ -2,7 +2,7 @@ import { useQuery } from '@tanstack/react-query';
 import { Check, Store } from 'lucide-react';
 import { useState } from 'react';
 import { get, patch } from '../../lib/api';
-import { priceText, readPrice } from '../../lib/format';
+import { priceText, readPrice, textOn } from '../../lib/format';
 import type { Settings } from '../../lib/types';
 import { Button, CheckBox, Dialog, Field, Input, Select, Switch, TextArea, useAction } from '../../ui/kit';
 import { useMe, useSettings } from '../data';
@@ -50,7 +50,7 @@ export function ShopSettings() {
             {COLORS.map((color) => (
               <button key={color} type="button" style={{ background: color }} aria-label={`Colour ${color}`} aria-pressed={store.color === color} onClick={() => change({ color })}>{store.color === color && <Check aria-hidden />}</button>
             ))}
-            <label className="own-color" style={{ background: COLORS.includes(store.color) ? undefined : store.color }}>
+            <label className="own-color" style={COLORS.includes(store.color) ? undefined : { background: store.color, color: textOn(store.color) }}>
               <input type="color" value={store.color} onChange={(event) => change({ color: event.target.value })} /><span>Your own</span>
             </label>
           </div>

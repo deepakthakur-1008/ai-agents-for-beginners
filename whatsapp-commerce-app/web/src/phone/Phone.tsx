@@ -4,7 +4,7 @@ import { useEffect, useRef, useState, type FormEvent } from 'react';
 import type { PhoneActions } from '../chat/Bubble';
 import { Thread } from '../chat/Thread';
 import { get, mediaUrl, post, upload } from '../lib/api';
-import { money, seconds, toMajor } from '../lib/format';
+import { money, seconds, textOn, toMajor } from '../lib/format';
 import { useNow, useStored } from '../lib/hooks';
 import { useLive } from '../lib/live';
 import { recordVoice, uploadFile, type Recorder } from '../lib/media';
@@ -143,7 +143,7 @@ function Chat({ id, start, line }: { id: string; start: Start; line: Line }) {
   return (
     <>
       <header className="phone-head">
-        <span className="phone-shop" style={{ background: shop.color }} aria-hidden>{[...shop.name][0]}</span>
+        <span className="phone-shop" style={{ background: shop.color, color: textOn(shop.color) }} aria-hidden>{[...shop.name][0]}</span>
         <div><strong>{shop.name}</strong><small>{typing ? 'typing…' : 'Business account'}</small></div>
         <IconButton label="See products" icon={ShoppingBag} onClick={() => setSheet({ kind: 'catalog' })} />
         {shop.calls.enabled && shop.calls.button && <IconButton label="Call the shop" icon={PhoneIcon} onClick={() => void callShop()} disabled={Boolean(line.call)} />}
@@ -176,7 +176,7 @@ function Chat({ id, start, line }: { id: string; start: Start; line: Line }) {
           {sheet.kind === 'dial' && <div className="sheet-buttons"><Button kind="primary" icon={PhoneIcon} onClick={() => void callShop('link')}>Call</Button></div>}
           {sheet.kind === 'closed' && (
             <div className="sheet-buttons">
-              <p>You can call again {shop.calls.closedUntil ?? 'later'}.</p>
+              <p>The shop takes calls again at {shop.calls.closedUntil}.</p>
               <Button onClick={() => setSheet(null)}>Send a message instead</Button>
             </div>
           )}
