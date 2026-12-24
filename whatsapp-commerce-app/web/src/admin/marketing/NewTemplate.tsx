@@ -92,7 +92,7 @@ export function NewTemplate({ onClose }: { onClose: () => void }) {
           {names.length > 0 && (
             <div className="nested form tight">
               <p className="hint">WhatsApp wants an example for each detail.</p>
-              {names.map((name) => <Field key={name} label={name.replaceAll('_', ' ')}><Input value={examples[name] ?? ''} onChange={(event) => setExamples({ ...examples, [name]: event.target.value })} /></Field>)}
+              {names.map((name) => <Field key={name} label={DETAILS.find(([id]) => id === name)?.[1] ?? name.replaceAll('_', ' ')}><Input value={examples[name] ?? ''} onChange={(event) => setExamples({ ...examples, [name]: event.target.value })} /></Field>)}
             </div>
           )}
           <div className="form tight">
@@ -103,14 +103,14 @@ export function NewTemplate({ onClose }: { onClose: () => void }) {
                 {buttons.map((button, index) => {
                   const needs = NEEDS[button.type];
                   return (
-                    <div key={index} className="with-remove">
+                    <div key={index} className="template-button">
                       <Select aria-label={`Kind of button ${index + 1}`} value={button.type} onChange={(event) => setButton(index, { type: event.target.value as NewButton['type'], value: '' })}>
                         <option value="QUICK_REPLY">Answer</option><option value="URL">Open a page</option>
                         <option value="VOICE_CALL" disabled={buttons.some((b, other) => b.type === 'VOICE_CALL' && other !== index)}>Call on WhatsApp</option>
                         <option value="PHONE_NUMBER">Call a phone number</option>
                       </Select>
                       <Input aria-label={`Text of button ${index + 1}`} placeholder="Text on the button" maxLength={button.type === 'VOICE_CALL' ? 20 : 25} value={button.title} onChange={(event) => setButton(index, { title: event.target.value })} />
-                      {needs && <Input aria-label={needs.label} placeholder={needs.example} value={button.value} onChange={(event) => setButton(index, { value: event.target.value })} />}
+                      {needs && <Input className="needs" aria-label={needs.label} placeholder={needs.example} value={button.value} onChange={(event) => setButton(index, { value: event.target.value })} />}
                       <IconButton label="Remove button" icon={Trash2} onClick={() => setButtons(buttons.toSpliced(index, 1))} />
                     </div>
                   );

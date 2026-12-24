@@ -59,8 +59,10 @@ const RECIPIENT: Record<string, [string, 'neutral' | 'good' | 'bad' | 'info']> =
 };
 
 function BroadcastDetails({ id, onClose }: { id: string; onClose: () => void }) {
+  const { store } = useMe();
   const { data: c, error } = useQuery({ queryKey: ['campaign', id], queryFn: () => get<Campaign>(`/campaigns/${id}`) });
-  const values = { ...c?.variables, ...Object.fromEntries((c?.template?.variables ?? []).map((v) => [v.key, (c!.variables[v.key] ?? c!.variables[v.name] ?? '').replace('{name}', 'Asha')])) };
+  const example = (text = '') => text.replace('{name}', 'Asha').replace('{store}', () => store.name);
+  const values = { ...c?.variables, ...Object.fromEntries((c?.template?.variables ?? []).map((v) => [v.key, example(c!.variables[v.key] ?? c!.variables[v.name])])) };
   const { data: preview } = useQuery({
     queryKey: ['template-preview', c?.template?.id, values],
     queryFn: () => post<Record<string, unknown> & { type: string }>('/templates/preview', { templateId: c!.template!.id, values, headerMedia: c!.variables.headerMedia }),
@@ -71,7 +73,10 @@ function BroadcastDetails({ id, onClose }: { id: string; onClose: () => void }) 
   const running = ['sending', 'scheduled'].includes(c.status);
   const steps = [{ label: 'Sent', value: r.sent }, { label: 'Delivered', value: r.delivered }, { label: 'Read', value: r.read }, { label: 'Replied', value: r.replied }];
   const stop = async () => {
-    if (await ask({ title: 'Stop this broadcast?', text: 'People who already got it keep it. Nobody else gets it.', action: 'Stop', danger: true })) await post(`/campaigns/${id}/stop`).then(() => toast('Stopped'), toastError);
+    const question = c.status === 'scheduled'
+      ? { title: 'Cancel this broadcast?', text: 'Nobody gets it.', keep: 'Keep it', action: 'Cancel broadcast' }
+      : { title: 'Stop this broadcast?', text: 'People who already got it keep it. Nobody else gets it.', action: 'Stop' };
+    if (await ask({ ...question, danger: true })) await post(`/campaigns/${id}/stop`).then(() => toast('Stopped'), toastError);
   };
   return (
     <Dialog title={c.name} size="side" onClose={onClose} footer={running && <><span /><Button kind="danger" icon={CircleStop} onClick={stop}>{c.status === 'scheduled' ? 'Cancel broadcast' : 'Stop sending'}</Button></>}>

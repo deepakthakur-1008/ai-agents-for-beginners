@@ -140,6 +140,8 @@ a.list-row:hover, button.list-row:hover { background: var(--hover); }
 
 @media (max-width: 760px) {
   .shell { flex-direction: column-reverse; }
+  /* Above the menu, the message box and the buttons at the bottom of a window. */
+  body .toasts { bottom: calc(80px + env(safe-area-inset-bottom)); }
   .rail { width: 100%; flex-direction: row; justify-content: space-around; gap: 4px; padding: 6px 6px calc(6px + env(safe-area-inset-bottom)); overflow: visible; }
   .rail .brand { display: none; }
   .rail > a, .rail-more { flex: 1; padding: 6px 2px 5px; }

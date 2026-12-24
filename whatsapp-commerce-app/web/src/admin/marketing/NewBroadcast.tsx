@@ -14,6 +14,7 @@ import { useContacts, useCoupons, useLabels, useMe, useTemplates } from '../data
 
 // These are about one person's order or cart, so they make no sense for a crowd.
 const PERSONAL = ['order', 'items', 'total', 'delivery'];
+const forOnePerson = (t: Template) => t.starter === 'continue_chat' || t.variables.some((v) => PERSONAL.includes(v.name));
 const FILLED: Record<string, string> = { name: '{name}', store: '{store}' };
 
 interface Audience { type: 'everyone' | 'buyers' | 'quiet' | 'labels' | 'chosen'; labels: string[]; contacts: string[] }
@@ -24,7 +25,9 @@ const localTime = (at: number) => new Date(at - new Date(at).getTimezoneOffset()
 export function NewBroadcast({ onClose, onDone }: { onClose: () => void; onDone: (campaign: Campaign) => void }) {
   const { store, connected } = useMe();
   const { data: templates } = useTemplates();
-  const { data: coupons = [] } = useCoupons();
+  const { data: allCoupons = [] } = useCoupons();
+  // Real customers cannot use an offer that only exists for practising.
+  const coupons = allCoupons.filter((c) => c.active && (!connected || !c.practice));
   const [templateId, setTemplateId] = useState('');
   const [values, setValues] = useState<Record<string, string>>({});
   const [photo, setPhoto] = useState('');
@@ -33,12 +36,12 @@ export function NewBroadcast({ onClose, onDone }: { onClose: () => void; onDone:
   const [when, setWhen] = useState(() => localTime(Date.now() + 3_600_000));
   const picker = useRef<HTMLInputElement>(null);
 
-  const usable = (templates ?? []).filter((t) => t.status === 'APPROVED' && t.category !== 'AUTHENTICATION' && !t.variables.some((v) => PERSONAL.includes(v.name)));
+  const usable = (templates ?? []).filter((t) => t.status === 'APPROVED' && t.category !== 'AUTHENTICATION' && !forOnePerson(t));
   const template = usable.find((t) => t.id === templateId);
   const choose = (t: Template) => {
     setTemplateId(t.id);
     setPhoto('');
-    setValues(Object.fromEntries(t.variables.map((v) => [v.key, FILLED[v.name] ?? (v.name === 'link' ? v.example : v.name === 'code' ? (coupons.find((c) => c.active)?.code ?? '') : '')])));
+    setValues(Object.fromEntries(t.variables.map((v) => [v.key, FILLED[v.name] ?? (v.name === 'link' ? v.example : v.name === 'code' ? (coupons[0]?.code ?? '') : '')])));
   };
   // Names and the shop's own name fill themselves in. The end of a ready-made link only marks where shoppers came from.
   const asked = template?.variables.filter((v) => !FILLED[v.name] && !(v.name === 'link' && template.starter)) ?? [];
@@ -130,7 +133,7 @@ export function NewBroadcast({ onClose, onDone }: { onClose: () => void; onDone:
                 <Input value={values[v.key] ?? ''} list={v.name === 'code' ? 'codes' : undefined} onChange={(event) => setValues({ ...values, [v.key]: event.target.value })} />
               </Field>
             ))}
-            <datalist id="codes">{coupons.filter((c) => c.active).map((c) => <option key={c.code} value={c.code}>{c.label}</option>)}</datalist>
+            <datalist id="codes">{coupons.map((c) => <option key={c.code} value={c.code}>{c.label}</option>)}</datalist>
             {!asked.length && <p className="hint">Everything is filled in for you. Each person sees their own name.</p>}
           </section>
           <section className="form">
