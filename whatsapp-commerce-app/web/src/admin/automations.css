@@ -56,7 +56,7 @@
 .recent time { margin-left: auto; font-size: 13px; color: var(--ink-3); }
 .recent small { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 14px; color: var(--ink-3); }
 
-@media (max-width: 760px) {
+@container page (max-width: 760px) {
   .automation { grid-template-columns: 1fr; padding: 16px; }
   .automation-icon { display: none; }
   .rules li { flex-wrap: wrap; }

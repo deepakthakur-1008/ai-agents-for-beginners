@@ -47,7 +47,7 @@ export function ChatList({ openId, away, onJump }: { openId: string | null; away
       </header>
       <div className="search">
         <Search aria-hidden />
-        <input type="search" value={q} onChange={(event) => setQ(event.target.value)} placeholder="Search names, numbers and messages" aria-label="Search chats" />
+        <input type="search" value={q} onChange={(event) => setQ(event.target.value)} placeholder="Name, number or message" aria-label="Search chats" />
         {q && <button type="button" onClick={() => setQ('')} aria-label="Clear search"><X aria-hidden /></button>}
       </div>
       {search ? (

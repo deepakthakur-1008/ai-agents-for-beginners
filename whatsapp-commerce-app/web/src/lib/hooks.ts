@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, useSyncExternalStore } from 'react';
+import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from 'react';
 
 export function useDebounced<T>(value: T, ms = 250) {
   const [settled, setSettled] = useState(value);
@@ -34,14 +34,12 @@ export function useLeaving(leave: () => unknown) {
 }
 
 export function useMedia(query: string) {
-  const [matches, setMatches] = useState(() => matchMedia(query).matches);
-  useEffect(() => {
+  const watch = useCallback((changed: () => void) => {
     const list = matchMedia(query);
-    const update = () => setMatches(list.matches);
-    list.addEventListener('change', update);
-    return () => list.removeEventListener('change', update);
+    list.addEventListener('change', changed);
+    return () => list.removeEventListener('change', changed);
   }, [query]);
-  return matches;
+  return useSyncExternalStore(watch, () => matchMedia(query).matches);
 }
 
 const kept = new Map<string, unknown>();

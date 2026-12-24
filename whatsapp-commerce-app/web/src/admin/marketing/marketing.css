@@ -38,7 +38,7 @@
 .template-button { display: grid; grid-template-columns: 178px minmax(0, 1fr) auto; gap: 6px; }
 .template-button .icon-btn { grid-area: 1 / 3; }
 .template-button .needs { grid-area: 2 / 2; }
-@media (max-width: 760px) {
+@container page (max-width: 760px) {
   .campaign-row { grid-template-columns: minmax(0, 1fr) auto; }
   .campaign-row .rates { grid-row: 2; }
   .coupon-row { grid-template-columns: minmax(0, 1fr) auto auto auto; }
@@ -46,6 +46,8 @@
   .template-row { grid-template-columns: 1fr auto; }
   .template-row > span:first-child { grid-column: 1 / -1; }
   .template-row > .pill { justify-self: start; }
+}
+@media (max-width: 760px) {
   .template-button { grid-template-columns: minmax(0, 1fr) auto; }
   .template-button .icon-btn { grid-area: 1 / 2; }
   .template-button .input, .template-button .needs { grid-area: auto / 1 / auto / -1; }

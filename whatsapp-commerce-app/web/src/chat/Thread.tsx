@@ -52,10 +52,26 @@ export function Thread({ handle, messages, side, statusOf, authorOf, menuOf, new
     if (last?.direction === own) toEnd();
   }, [last?.id, last?.direction, own]);
 
+  // A date that sticks to the top covers the messages under it, so it only shows while someone scrolls.
+  const moving = useRef(0);
+  const markDates = () => {
+    for (const date of box.current!.querySelectorAll<HTMLElement>('.day')) date.classList.toggle('stuck', date.offsetTop > date.parentElement!.offsetTop + 1);
+  };
+  useEffect(() => {
+    const watch = new ResizeObserver(markDates);
+    watch.observe(box.current!);
+    watch.observe(box.current!.firstElementChild!);
+    return () => watch.disconnect();
+  }, []);
+
   // The list is laid out from the bottom up, so scrollTop is 0 at the newest message and negative above it.
   const onScroll = async () => {
-    const { scrollTop, scrollHeight, clientHeight } = box.current!;
+    const { scrollTop, scrollHeight, clientHeight, classList } = box.current!;
     setAway(-scrollTop > 420);
+    markDates();
+    classList.add('moving');
+    clearTimeout(moving.current);
+    moving.current = window.setTimeout(() => classList.remove('moving'), 1500);
     if (!more || loading || scrollHeight - clientHeight + scrollTop > 500) return;
     setLoading(true);
     await onMore?.();

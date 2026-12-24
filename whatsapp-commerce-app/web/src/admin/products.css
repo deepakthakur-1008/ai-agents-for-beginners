@@ -14,7 +14,7 @@
 .chip button { display: grid; place-items: center; width: 22px; height: 22px; padding: 0; border: 0; border-radius: 50%; background: none; }
 .chip button:hover { background: color-mix(in srgb, var(--primary) 22%, transparent); }
 .chip svg { width: 13px; height: 13px; }
-@media (max-width: 760px) {
+@container page (max-width: 760px) {
   .product-row { grid-template-columns: 56px minmax(0, 1fr) auto; }
   .product-row .stock { grid-column: 2 / -1; justify-self: start; }
   .product-row { row-gap: 4px; }

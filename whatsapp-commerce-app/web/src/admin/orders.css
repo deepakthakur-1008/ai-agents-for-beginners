@@ -36,7 +36,7 @@
 .dialog.side footer { align-items: center; justify-content: space-between; }
 .print-only { display: none; }
 
-@media (max-width: 760px) {
+@container page (max-width: 760px) {
   .order-row { grid-template-columns: minmax(0, 1fr) auto; }
   .order-row > span:first-child { grid-column: 1; display: flex; align-items: baseline; gap: 8px; }
   .order-row > .pill { grid-column: 2; grid-row: 1; }
@@ -45,6 +45,8 @@
   .cart-row { grid-template-columns: minmax(0, 1fr) auto; }
   .cart-row .btn { grid-column: 1 / -1; justify-self: start; margin-top: 6px; }
   .cart-row .what { grid-column: 1; grid-row: 2; }
+}
+@media (max-width: 760px) {
   .dialog.side footer .buttons { flex: 1 0 auto; flex-wrap: nowrap; justify-content: flex-end; }
   .dialog.side footer .btn { padding-inline: 14px; white-space: nowrap; }
 }

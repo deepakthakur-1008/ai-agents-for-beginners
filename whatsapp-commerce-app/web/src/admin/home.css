@@ -41,7 +41,7 @@
 .checklist .done .tick { border: 0; color: var(--primary); }
 .checklist .done b { font-weight: 500; color: var(--ink-3); }
 .tick svg { width: 24px; height: 24px; }
-@media (max-width: 900px) {
+@container page (max-width: 812px) {
   .home-columns { grid-template-columns: 1fr; }
   .banner { flex-wrap: wrap; padding: 16px; }
   .banner > div:nth-child(2) { flex: 1 1 220px; }

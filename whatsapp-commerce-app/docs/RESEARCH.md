@@ -9,9 +9,11 @@ Facts marked **[vendor]** come from companies that sell WhatsApp tools. Treat th
 
 1. **WhatsApp is the right main channel** for most of the world outside the US, China, Japan, Taiwan and Korea.
 2. **Use the official WhatsApp Cloud API.** Unofficial libraries can get your number banned.
-3. **Most everyday WhatsApp features are open to an app like this one**, plus some that personal WhatsApp
-   does not have, such as buttons and menus. Status, Channels, polls, and deleting a sent message are not.
-4. **Three recent changes matter**, and older guides get them wrong:
+3. **Most everyday WhatsApp features are open to an app like this one**, voice calls included, plus some that
+   personal WhatsApp does not have, such as buttons and menus. Status, Channels, polls, and deleting a sent message
+   are not.
+4. **AI may answer your customers**, as long as it is about your own business and a person can be reached.
+5. **Three recent changes matter**, and older guides get them wrong:
    - Since **1 October 2026** replies are no longer unlimited and free. Each business number gets
      1,000 free replies a month, then pays per message.
    - Customers can now hide their phone number behind a **username**, so an app must not assume it has one.
@@ -48,23 +50,29 @@ templates, automatic replies, a menu bot, cart recovery, order updates, labels, 
 
 ## 2. What the WhatsApp API can and cannot do
 
-| WhatsApp feature | Through the API | Notes |
+| WhatsApp feature | Through the API | In this app |
 |---|---|---|
-| Text with **bold**, _italic_, lists | Yes | 4,096 characters |
-| Photos, videos, documents | Yes | 5 MB, 16 MB, 100 MB |
-| Voice notes, audio | Yes | 16 MB. Voice notes must be Ogg/Opus |
-| Stickers, location, contact cards | Yes | |
-| Reply to a message, emoji reactions | Yes | |
-| Sent, delivered and read ticks | Yes | Read ticks depend on the customer's privacy setting |
-| "Typing…" shown to the customer | Yes | You cannot see when the *customer* is typing |
-| Block a customer | Yes | |
-| Voice calls | Yes | Must be switched on; calling out needs the customer's permission |
-| Broadcasts | Yes | Approved templates, to people who opted in |
-| Buttons, list menus, link buttons, carousels, forms | Yes | **API only.** Personal WhatsApp cannot send these |
-| Groups | Barely | Needs an Official Business Account, 8 people maximum |
+| Text with **bold**, _italic_, lists | Yes, 4,096 characters | Yes |
+| Photos, videos, files | Yes, up to 5, 16 and 100 MB. Files: PDF, Word, Excel, PowerPoint and plain text | Yes |
+| Voice messages, audio | Yes, 16 MB. Voice messages must be Ogg/Opus | Yes, recorded in the browser |
+| Stickers, location, contact cards | Yes | Yes |
+| Reply to a message, emoji reactions | Yes | Yes, and forward |
+| Sent, delivered and read ticks | Yes. Read ticks depend on the customer's privacy setting | Yes |
+| "Typing…" shown to the customer | Yes. You cannot see when the *customer* is typing | Yes |
+| Block a customer | Yes, but only people who wrote in the last 24 hours | Yes |
+| Voice calls, call button, call link | Yes, see section 4 | Yes, with recording |
+| Video calls | Meta lists them, marked as not ready yet | No |
+| Broadcasts | Yes. Approved templates, to people who agreed | Yes |
+| Buttons, list menus, link buttons, product cards, carousels | Yes. Personal WhatsApp cannot send these | Yes |
+| Ask for a location or an address | Yes. The address form is for India | Yes |
+| Forms (WhatsApp Flows) | Yes | Not yet. The app asks one question at a time |
+| Business profile, greeting, first questions | Yes | Yes |
+| Login codes | Yes, with a template for it | Yes, to check a shopper's number |
+| Pay inside WhatsApp | India and Brazil only, and Meta approves each business | Not yet. Payment links work everywhere |
+| Groups | Barely. Needs an Official Business Account, 8 people at most | No |
 | Edit or delete a message you sent | No | You can hide it in your own inbox |
-| Status, Channels, Communities, polls, view-once, disappearing, live location | No | Not offered by Meta |
-| Customer's photo, "last seen", "online" | No | Private |
+| Status, Channels, Communities, polls, view-once, disappearing, live location | No | No |
+| Customer's photo, "last seen", "online" | No, they are private | No |
 
 ## 3. Selling on a website with the WhatsApp API
 
@@ -79,6 +87,7 @@ templates, automatic replies, a menu bot, cart recovery, order updates, labels, 
 | Login or number check by code | One-time code sent on WhatsApp | Yes |
 | Offers and coupons | Broadcast to customers who agreed | Yes |
 | Payment | Payment link, UPI, cash on delivery | Yes |
+| Voice calls from the shop | A call button in the chat or a link on the website | Yes |
 | Pay inside WhatsApp | India and Brazil only, needs Meta approval | Not yet |
 | Ads that open a chat | Meta ads; replies are free for 72 hours | Ad source is recorded on the chat |
 | Review requests | Ask for a rating after delivery | Yes |
@@ -86,18 +95,45 @@ templates, automatic replies, a menu bot, cart recovery, order updates, labels, 
 About 70% of online carts are abandoned (Baymard Institute). WhatsApp vendors report winning back 15–30%
 of them, against 2–5% by email **[vendor]**. Expect less until you have measured your own.
 
-## 4. Rules to build around
+## 4. Voice calls
+
+Calls run over WhatsApp itself and arrive in the browser. They need a number that is connected and switched on for
+calling, and a messaging limit of at least 2,000 new people a day **[Meta]**.
+
+- **Customers call you** in every country where the API works. These calls are free **[Meta]**.
+- **You call customers** only after they said yes. A yes lasts 7 days or for good. You may ask once a day and twice a
+  week. WhatsApp takes the yes back after four calls in a row that nobody answered **[Meta]**.
+- Business numbers from the **US, Canada, Egypt, Vietnam and Nigeria** cannot call customers, only be called **[Meta]**.
+- Calling customers costs money per minute: about half a US cent in India, 1 cent in the UK, 2.4 cents in Indonesia
+  **[vendor]**. Copies of the price list differ, so the app lets you type in your own rate.
+- WhatsApp can **record** a call and write down what was said. It announces the recording to both people. Free for
+  now, in a limited number of languages **[Meta, vendor]**. The app uses this for recording, and records in the browser
+  if WhatsApp cannot.
+- Many places require consent before a recording. This was not researched country by country.
+
+## 5. Rules to build around
 
 - **24-hour window [Meta].** When a customer messages you, you can reply freely for 24 hours. After that
-  you need an approved template.
+  you need an approved template. An ad or a button on your Facebook page opens 72 free hours.
 - **Opt-in [Meta].** You need permission before you message someone first, and you must stop when they ask.
 - **Daily limit [Meta].** New accounts can start chats with 250 people per 24 hours. Verifying the business
   raises it to 2,000, then 10,000, 100,000 and unlimited as quality stays high.
-- **AI assistants.** Meta banned general-purpose chatbots in January 2026. A bot that serves your own
-  customers is allowed.
+- **Your Meta app must be published [Meta].** Until then Meta only passes on test messages, not real ones.
+- **New names [Meta].** Since September 2026 Meta calls the "WhatsApp Business account ID" (WABA ID) the
+  "Messaging account ID". Older guides use the old name.
 - **India [Meta].** Sellers must publish legal and grievance contact details.
 
-## 5. What Meta charges
+### AI that answers customers
+
+- **WhatsApp** has not allowed general AI assistants, such as ChatGPT in a chat, since 15 January 2026. A shop that
+  answers its own customers with AI is allowed. An AI company may help with that, but it may not train its models on
+  the messages. The app uses Claude. Anthropic does not train on what comes through its API unless you agree.
+- **WhatsApp** also asks for a clear way to reach a person. In the app, customers can ask for one at any time, and the
+  AI hands over what it is not sure about.
+- **In the EU** customers must be told that they are talking to an AI, since 2 August 2026 (AI Act, article 50). The
+  app has an introduction for this.
+
+## 6. What Meta charges
 
 Charged per delivered message, by type and by the customer's country.
 
@@ -112,6 +148,8 @@ Rates are third-party copies of Meta's rate card and exclude tax. Check
 [Meta's pricing page](https://developers.facebook.com/documentation/business-messaging/whatsapp/pricing)
 before budgeting. **Without a payment method on your Meta account, replies stop being delivered once the
 1,000 free ones are used.**
+
+Voice calls you make are extra, per minute. See section 4.
 
 *Example, India, 500 orders a month:* 1,500 order updates (₹173), 2,000 offers (₹1,726) and 1,800 replies
 (₹92) come to about **₹1,990**.
@@ -133,7 +171,28 @@ before budgeting. **Without a payment method on your Meta account, replies stop 
 [Opt-in](https://developers.facebook.com/documentation/business-messaging/whatsapp/getting-opt-in) ·
 [Business policy](https://whatsappbusiness.com/policy/) ·
 [Changelog](https://developers.facebook.com/documentation/business-messaging/whatsapp/changelog) ·
+[Publishing the app and webhooks](https://developers.facebook.com/documentation/business-messaging/whatsapp/webhooks/overview/) ·
+[New account names](https://developers.facebook.com/documentation/business-messaging/whatsapp/account-model-evolution) ·
+[Files](https://developers.facebook.com/documentation/business-messaging/whatsapp/messages/document-messages) ·
 [Graph API v27.0](https://developers.facebook.com/blog/post/2026/11/04/introducing-graph-api-v27-and-marketing-api-v27/)
+
+**Calls:** [Call settings](https://developers.facebook.com/documentation/business-messaging/whatsapp/calling/call-settings) ·
+[Permission to call](https://developers.facebook.com/documentation/business-messaging/whatsapp/calling/user-call-permissions/) ·
+[Calling customers](https://developers.facebook.com/documentation/business-messaging/whatsapp/calling/business-initiated-calls) ·
+[Prices](https://developers.facebook.com/documentation/business-messaging/whatsapp/calling/pricing/) ·
+[Recording](https://developers.facebook.com/documentation/business-messaging/whatsapp/calling/call-recording/) ·
+[Transcripts](https://developers.facebook.com/documentation/business-messaging/whatsapp/calling/call-transcription) ·
+[Rates, by Voltade](https://voltade.com/resources/tools/whatsapp-calling-pricing-calculator) ·
+[Rates, by Takat](https://www.takat.ai/insights/whatsapp-business-calling-api-pricing)
+
+**AI:** [WhatsApp Business Solution Terms](https://www.whatsapp.com/legal/business-solution-terms) ·
+[Report on the change, by TechCrunch](https://techcrunch.com/2025/10/18/whatssapp-changes-its-terms-to-bar-general-purpose-chatbots-from-its-platform/) ·
+[WhatsApp Business Messaging Policy](https://business.whatsapp.com/policy) ·
+[EU AI Act, article 50, by Goodwin](https://www.goodwinlaw.com/en/insights/publications/2026/08/alerts-technology-dpc-eu-ai-act-transparency-obligations-now-in-force) ·
+[Anthropic: training on API data](https://privacy.claude.com/en/articles/7996868-is-my-data-used-for-model-training) ·
+[Anthropic: how long data is kept](https://privacy.claude.com/en/articles/7996866-how-long-do-you-store-my-organization-s-data)
+
+**Notifications on phones:** [iPhone and iPad, by WebKit](https://webkit.org/?p=13878)
 
 **Other:** [Provider price comparison, by 360dialog](https://360dialog.com/blog/whatsapp-api-pricing-comparison/) ·
 [Business messaging apps compared](https://chatmitra.com/blog/business-messaging-apps/) ·

@@ -12,14 +12,14 @@
 .call-buttons { display: flex; }
 .call-recording { display: flex; align-items: center; gap: 8px; padding: 0 18px 12px 78px; }
 .call-recording .player { flex: 1; max-width: 420px; }
-@media (max-width: 760px) {
+@container page (max-width: 760px) {
   .call-row { grid-template-columns: 44px minmax(0, 1fr) auto auto; gap: 4px 12px; }
   .call-row .end .pill, .write-them { display: none; }
   .call-buttons { margin: 0 -8px 0 -6px; }
   .call-recording { padding: 0 14px 12px; }
   .call-recording .player { min-width: 0; }
 }
-@media (max-width: 380px) {
+@container page (max-width: 380px) {
   .call-row { grid-template-columns: 44px minmax(0, 1fr) auto; }
   .call-row .avatar, .call-row .call-buttons { grid-row: 1 / span 2; }
   .call-row .call-person { grid-area: 1 / 2; padding-bottom: 0; }

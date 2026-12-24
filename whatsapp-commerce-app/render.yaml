@@ -1,0 +1,15 @@
+# Puts the app online at render.com. See docs/GO-LIVE.md.
+# If you move this folder to a repository of its own, shorten the two paths to ./Dockerfile and "."
+services:
+  - type: web
+    name: chatshop
+    runtime: docker
+    # The free plan has no disk, so everything would be lost at each restart.
+    plan: starter
+    dockerfilePath: ./whatsapp-commerce-app/Dockerfile
+    dockerContext: ./whatsapp-commerce-app
+    healthCheckPath: /healthz
+    disk:
+      name: data
+      mountPath: /data
+      sizeGB: 1

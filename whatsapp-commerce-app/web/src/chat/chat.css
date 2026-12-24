@@ -171,6 +171,8 @@ img.photo { max-height: 220px; object-fit: cover; margin-bottom: 7px; }
 
 .day { display: flex; justify-content: center; padding: 14px 0 4px; position: sticky; top: 4px; z-index: 2; pointer-events: none; }
 .day span, .system-line span { padding: 4px 12px; border-radius: 99px; background: var(--in); color: var(--ink-2); font-size: 13px; font-weight: 600; box-shadow: 0 1px 1px var(--bubble-line), 0 0 0 0.5px var(--bubble-line); }
+.day span { transition: opacity 0.3s; }
+.thread-scroll:not(.moving) .day.stuck span { opacity: 0; }
 .system-line { display: flex; justify-content: center; padding: 10px 24px 2px; text-align: center; }
 .system-line span { border-radius: 10px; font-weight: 500; }
 .new-line { display: flex; align-items: center; gap: 12px; margin: 14px 0 4px; color: var(--primary-ink); font-size: 13.5px; font-weight: 650; }

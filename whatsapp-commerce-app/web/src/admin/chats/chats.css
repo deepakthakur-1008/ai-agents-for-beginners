@@ -212,12 +212,14 @@ button.pick-row:hover { background: var(--hover); }
 .shared-list small { display: block; color: var(--ink-3); }
 .shared-list svg { width: 19px; height: 19px; flex: none; color: var(--ink-3); }
 
+/* Room for either the list or a chat. */
+.one .chat-list { width: 100%; border: 0; }
+/* Out of sight, but still laid out, so it stays scrolled to the same place. */
+.one .chat-list.away { position: absolute; inset: 0; visibility: hidden; }
+.one .chat-head { padding-left: 2px; }
+.one .chat-head .back { display: inline-grid; }
+
 @media (max-width: 760px) {
-  .chat-list { width: 100%; border: 0; }
-  /* Out of sight, but still laid out, so it stays scrolled to the same place. */
-  .chat-list.away { position: absolute; inset: 0; visibility: hidden; }
-  .chat-head { padding-left: 2px; }
-  .chat-head .back { display: inline-grid; }
   .closed { grid-template-columns: auto 1fr; }
   .closed > div { grid-column: 1 / -1; justify-content: stretch; }
   .closed .btn { flex: 1; }

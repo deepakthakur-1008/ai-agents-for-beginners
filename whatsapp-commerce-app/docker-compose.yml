@@ -1,0 +1,28 @@
+# For your own server with your own web address. See docs/GO-LIVE.md.
+#   DOMAIN=shop.example.com docker compose up -d --build
+services:
+  shop:
+    build: .
+    restart: unless-stopped
+    environment:
+      PUBLIC_URL: https://${DOMAIN:?Write your web address like this - DOMAIN=shop.example.com docker compose up -d}
+      TRUST_PROXY: "1"
+    volumes:
+      - data:/data
+
+  # Takes care of https, the lock in the address bar. It gets and renews the certificate by itself.
+  https:
+    image: caddy:2
+    restart: unless-stopped
+    command: caddy reverse-proxy --from ${DOMAIN} --to shop:3000
+    ports:
+      - "80:80"
+      - "443:443"
+    volumes:
+      - certificates:/data
+    depends_on:
+      - shop
+
+volumes:
+  data:
+  certificates:

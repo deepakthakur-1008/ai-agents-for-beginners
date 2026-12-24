@@ -1,23 +1,24 @@
 import { MessageCircle, Smartphone } from 'lucide-react';
 import { useState } from 'react';
 import { useMedia } from '../../lib/hooks';
-import { Button, Empty } from '../../ui/kit';
+import { Button, Empty, cx } from '../../ui/kit';
 import { openPhone } from '../App';
 import { useMe } from '../data';
 import { ChatList } from './ChatList';
 import { ChatView } from './ChatView';
 import './chats.css';
 
+/** `crowded` means the practice phone is open next to the page, so there is less room. */
 export function ChatsPage({ id, crowded }: { id: string | null; crowded: boolean }) {
   const { connected } = useMe();
-  const small = useMedia('(max-width: 760px)');
+  const small = useMedia(crowded ? '(max-width: 1180px)' : '(max-width: 760px)');
   const [jump, setJump] = useState<string | null>(null);
   return (
-    <div className="chats">
+    <div className={cx('chats', small && 'one')}>
       {/* On a phone the list waits behind the open chat, so you come back to where you were. */}
       <ChatList openId={id} away={small && Boolean(id)} onJump={setJump} />
       {id ? (
-        <ChatView key={id} id={id} crowded={crowded} jumpTo={jump} onJumped={() => setJump(null)} />
+        <ChatView key={id} id={id} alone={small} crowded={crowded} jumpTo={jump} onJumped={() => setJump(null)} />
       ) : (
         !small && (
           <div className="chat-none wall">

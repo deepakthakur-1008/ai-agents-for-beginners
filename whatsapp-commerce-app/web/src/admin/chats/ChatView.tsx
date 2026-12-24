@@ -16,14 +16,13 @@ import { Composer } from './Composer';
 import { Details } from './Details';
 import { MessageMenu } from './MessageMenu';
 
-/** One chat. `crowded` means the practice phone is open next to it, so there is less room. */
-export function ChatView({ id, crowded, jumpTo, onJumped }: { id: string; crowded: boolean; jumpTo: string | null; onJumped: () => void }) {
+/** One chat. When it is `alone`, the list with the heading of the page is not next to it. */
+export function ChatView({ id, alone, crowded, jumpTo, onJumped }: { id: string; alone: boolean; crowded: boolean; jumpTo: string | null; onJumped: () => void }) {
   const [, go] = useLocation();
   const client = useQueryClient();
   const chat = useConversation(id);
   const thread = useThread(id);
-  // On a small screen, the list with the heading of the page is not there.
-  const Heading = useMedia('(max-width: 760px)') ? 'h1' : 'h2';
+  const Heading = alone ? 'h1' : 'h2';
   const roomy = useMedia(crowded ? '(min-width: 1560px)' : '(min-width: 1180px)');
   const [wantsDetails, setWantsDetails] = useStored('chat-details', true);
   const [sheet, setSheet] = useState(false);

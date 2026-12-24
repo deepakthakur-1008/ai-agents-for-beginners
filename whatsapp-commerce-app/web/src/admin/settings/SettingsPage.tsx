@@ -47,9 +47,9 @@ const GROUPS: { title: string; tabs: Tab[] }[] = [
   },
 ];
 
-export default function SettingsPage({ tab }: { tab: string | null }) {
+export default function SettingsPage({ tab, crowded }: { tab: string | null; crowded: boolean }) {
   const { owner } = useMe();
-  const small = useMedia('(max-width: 900px)');
+  const small = useMedia(crowded ? '(max-width: 1284px)' : '(max-width: 900px)');
   const settings = useSettings();
   const groups = GROUPS.map((g) => ({ ...g, tabs: g.tabs.filter((t) => owner || t.everyone) })).filter((g) => g.tabs.length);
   const all = groups.flatMap((g) => g.tabs);

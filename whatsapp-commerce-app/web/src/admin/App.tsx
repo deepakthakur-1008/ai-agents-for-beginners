@@ -149,7 +149,7 @@ function Shell() {
             <Route path="/marketing/:tab?/:id?">{({ tab, id }) => <MarketingPage tab={tab ?? 'broadcasts'} id={id ?? null} />}</Route>
             <Route path="/automations/:tab?">{({ tab }) => <AutomationsPage tab={tab ?? null} />}</Route>
             <Route path="/reports"><ReportsPage /></Route>
-            <Route path="/settings/:tab?">{({ tab }) => <SettingsPage tab={tab ?? null} />}</Route>
+            <Route path="/settings/:tab?">{({ tab }) => <SettingsPage tab={tab ?? null} crowded={phoneOpen} />}</Route>
             <Route><Redirect to="/" /></Route>
           </Switch>
         </Suspense>

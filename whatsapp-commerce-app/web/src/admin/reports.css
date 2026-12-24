@@ -46,5 +46,5 @@
 .data tfoot td { border: 0; font-weight: 650; }
 .facts.big { display: grid; gap: 16px; }
 .star { width: 15px; height: 15px; margin-bottom: -2px; fill: var(--accent); color: var(--accent); }
-@media (max-width: 1000px) { .tiles { grid-template-columns: repeat(2, minmax(0, 1fr)); } .halves { grid-template-columns: minmax(0, 1fr); } }
-@media (max-width: 480px) { .tile { padding: 14px; } .tile .figure { font-size: 23px; } .tiles { gap: 10px; } .ranked span { white-space: normal; } }
+@container page (max-width: 912px) { .tiles { grid-template-columns: repeat(2, minmax(0, 1fr)); } .halves { grid-template-columns: minmax(0, 1fr); } }
+@container page (max-width: 480px) { .tile { padding: 14px; } .tile .figure { font-size: 23px; } .tiles { gap: 10px; } .ranked span { white-space: normal; } }
