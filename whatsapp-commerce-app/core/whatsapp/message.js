@@ -116,7 +116,12 @@ const PREVIEWS = {
   unsupported: () => 'A message this app cannot show. Open WhatsApp on a phone to see it.',
 };
 
-export const previewText = (message) => (PREVIEWS[message.type] ?? ((m) => m.text ?? ''))(message);
+/** WhatsApp marks bold, italic and struck text with *, _ and ~. In a one-line preview those marks are only noise. */
+const plain = (text) => {
+  const once = (t) => t.replace(/(?<![\p{L}\p{N}])([*_~])(?=\S)([^\n]*?\S)\1(?![\p{L}\p{N}])/gu, '$2');
+  return once(once(text.replaceAll('`', '')));
+};
+export const previewText = (message) => plain((PREVIEWS[message.type] ?? ((m) => m.text ?? ''))(message) ?? '');
 
 /** IDs of saved files that must be uploaded to Meta before this message can be sent. */
 export const filesToUpload = (message) => [message.media, message.header?.media].filter(Boolean);

@@ -27,8 +27,17 @@ const LABELS = {
   practice: ['Practice payment', 'Pay online without real money'],
 };
 
-export function paymentService({ db, now, fetch, settings, api, publicUrl, orders, log }) {
+export function paymentService({ db, now, fetch, settings, practising, orders, log }) {
   const config = () => settings.get('payments');
+
+  /** Test keys take pretend cards, so a real order must never be paid through them. */
+  const hasTestKeys = {
+    razorpay: () => config().razorpay.keyId.startsWith('rzp_test_'),
+    stripe: () => /^[sr]k_test_/.test(config().stripe.secretKey),
+  };
+  /** Whether the shopper goes to the payment company. In practice only with test keys, so nobody pays real money. */
+  const goesOnline = (order) => Boolean(hasTestKeys[order.payment_method]) && (!order.demo || hasTestKeys[order.payment_method]());
+  const isWaiting = (order) => order.payment_status === 'pending' && order.status !== 'cancelled';
 
   async function call(url, options, company) {
     let response;
@@ -117,26 +126,34 @@ export function paymentService({ db, now, fetch, settings, api, publicUrl, order
   };
 
   return {
-    methods() {
+    methods({ practice = practising() } = {}) {
       const { cod, upi, razorpay: rzp, stripe: str } = config();
-      const online = rzp.enabled || str.enabled || upi.enabled;
-      const ids = [rzp.enabled && 'razorpay', str.enabled && 'stripe', upi.enabled && 'upi', !online && api().mode === 'demo' && 'practice', cod && 'cod'];
+      const online = [
+        rzp.enabled && (practice || !hasTestKeys.razorpay()) && 'razorpay',
+        str.enabled && (practice || !hasTestKeys.stripe()) && 'stripe',
+        upi.enabled && settings.get('store').currency === 'INR' && 'upi',
+      ].filter(Boolean);
+      const ids = [...online, practice && !online.length && 'practice', cod && 'cod'];
       return ids.filter(Boolean).map((id) => ({ id, label: LABELS[id][0], hint: LABELS[id][1] }));
     },
     label: (id) => LABELS[id]?.[0] ?? id,
+    /** Payment companies that are switched on, but only take pretend money. */
+    testKeys: () => Object.keys(hasTestKeys).filter((id) => config()[id].enabled && hasTestKeys[id]()),
+
+    canPay: (order) => isWaiting(order) && goesOnline(order),
+    /** Practice orders can be marked as paid by whoever placed them, to see what happens next. */
+    canPretend: (order) => isWaiting(order) && Boolean(order.demo) && !goesOnline(order),
 
     /** Where the shopper goes to pay. Links expire, so an old one is checked and replaced. */
     async link(order) {
-      if (order.payment_status !== 'pending' || order.status === 'cancelled') return null;
-      const create = CREATE[order.payment_method];
-      if (!create) return null;
+      if (!this.canPay(order)) return null;
       const fresh = order.payment_url && now() - order.updated_at < 12 * 60 * 60 * 1000;
-      return fresh ? order.payment_url : create(order);
+      return fresh ? order.payment_url : CREATE[order.payment_method](order);
     },
 
     upi(order) {
       const { vpa, name } = config().upi;
-      if (order.payment_method !== 'upi' || !vpa) return null;
+      if (order.payment_method !== 'upi' || !vpa || !isWaiting(order)) return null;
       const query = new URLSearchParams({
         pa: vpa,
         pn: name || settings.get('store').name,
@@ -148,7 +165,7 @@ export function paymentService({ db, now, fetch, settings, api, publicUrl, order
     },
 
     async refresh(order) {
-      if (order.payment_status !== 'pending' || !order.payment_ref || !CHECK[order.payment_method]) return;
+      if (order.payment_status !== 'pending' || !order.payment_ref || !goesOnline(order)) return;
       const reference = await CHECK[order.payment_method](order).catch(() => null);
       if (reference) await orders.markPaid(order.id, { reference });
     },
@@ -183,7 +200,7 @@ export function paymentService({ db, now, fetch, settings, api, publicUrl, order
     },
 
     async practicePay(order) {
-      if (api().mode !== 'demo' || order.payment_method !== 'practice') fail('This order cannot be paid this way.');
+      if (!this.canPretend(order)) fail('This order cannot be paid this way.');
       return orders.markPaid(order.id, { reference: 'practice payment' });
     },
   };

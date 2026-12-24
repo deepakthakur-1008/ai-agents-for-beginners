@@ -13,7 +13,7 @@ import { createSecrets, passwords } from './secrets.js';
 const root = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 
 /** Puts everything together and starts listening. */
-export async function start({ env = process.env, port = Number(env.PORT) || 3000, dataDir = resolve(root, env.DATA_DIR ?? 'data'), dev = null, log = console, ...extra } = {}) {
+export async function start({ env = process.env, port = Number(env.PORT) || 3000, dataDir = resolve(root, env.DATA_DIR ?? 'data'), log = console, ...extra } = {}) {
   mkdirSync(join(dataDir, 'files'), { recursive: true });
   const db = openDatabase(join(dataDir, 'chatshop.db'));
   const pathOf = (id) => join(dataDir, 'files', id.replace(/[^a-z0-9_]/gi, ''));
@@ -51,7 +51,7 @@ export async function start({ env = process.env, port = Number(env.PORT) || 3000
   });
   core.recover();
 
-  const app = createApp({ core, address, files, distDir: join(root, 'web', 'dist'), trustProxy: behindProxy(env), dev });
+  const app = createApp({ core, address, files, distDir: join(root, 'web', 'dist'), trustProxy: behindProxy(env) });
   const server = await new Promise((done, failed) => {
     const listening = app.listen(port, env.HOST ?? '0.0.0.0', (error) => (error ? failed(error) : done(listening)));
   });

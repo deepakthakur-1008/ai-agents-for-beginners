@@ -1,30 +1,26 @@
-import { COUNTRIES, formatPhone } from './lib/places.js';
+import { COUNTRIES, formatPhone, normalizePhone } from './lib/places.js';
 import { createRouter } from './lib/router.js';
 import { fail, newId, notFound, oneLine } from './lib/util.js';
 import { clearPractice, loadSample, preparePractice } from './sample.js';
 import { STARTER_REPLIES, STARTER_RULES } from './starters.js';
 
+const pick = (object, keys) => Object.fromEntries(keys.map((key) => [key, object[key]]));
+
 export function createRoutes(core) {
   const {
     db, settings, contacts, conversations, messages, templates, products, carts, orders, payments,
-    campaigns, bot, automations, codes, calls, reports, users, connection, alerts, practice, api, emit,
+    campaigns, bot, automations, codes, calls, reports, users, connection, alerts, practice, practising, chatLink, api, emit,
   } = core;
 
   const isPractice = () => api().mode === 'demo';
+  /** While the shop is practising every order is a rehearsal, and orders of practice customers always are. */
+  const isRehearsal = (contactId) => practising() || Boolean(contactId && contacts.row(contactId).demo);
   const practiceOnly = () => isPractice() || fail('This only works in practice mode.', { status: 409 });
   const practiceContact = (id) => {
     practiceOnly();
     const contact = contacts.row(id);
     return contact.demo ? contact : fail('This is a real customer.', { status: 409 });
   };
-
-  /** Where "chat with us" buttons lead: to WhatsApp, or to the practice phone. */
-  function chatLink(text = '') {
-    const digits = (settings.get('whatsapp').displayPhone || settings.get('store').phone).replace(/\D/g, '');
-    const query = text ? `?text=${encodeURIComponent(text)}` : '';
-    if (isPractice()) return `/phone${query}`;
-    return digits ? `https://wa.me/${digits}${query}` : null;
-  }
 
   function shopInfo() {
     const store = settings.get('store');
@@ -35,7 +31,7 @@ export function createRoutes(core) {
       color: store.color,
       country: store.country,
       currency: store.currency,
-      phone: formatPhone(store.phone.replace(/\D/g, '')),
+      phone: formatPhone(normalizePhone(store.phone, store.country)),
       email: store.email,
       address: store.address,
       legalName: store.legalName,
@@ -43,10 +39,12 @@ export function createRoutes(core) {
       returns: store.returns,
       freeShippingOver: store.freeShippingOver,
       shippingFee: store.shippingFee,
-      verifyPhone: store.verifyPhone,
+      verifyPhone: store.verifyPhone && codes.available(),
+      canFindOrders: codes.available(),
       categories: products.categories(),
       payments: payments.methods(),
-      practice: isPractice(),
+      practice: practising(),
+      paused: store.status === 'paused',
       chat: chatLink(),
     };
   }
@@ -64,9 +62,9 @@ export function createRoutes(core) {
     return {
       ...orders.publicView(fresh),
       methodLabel: payments.label(fresh.payment_method),
-      upi: fresh.payment_status === 'pending' && fresh.status !== 'cancelled' ? payments.upi(fresh) : null,
-      canPay: fresh.payment_status === 'pending' && fresh.status !== 'cancelled' && ['razorpay', 'stripe'].includes(fresh.payment_method),
-      practicePay: fresh.payment_status === 'pending' && fresh.status !== 'cancelled' && fresh.payment_method === 'practice',
+      upi: payments.upi(fresh),
+      canPay: payments.canPay(fresh),
+      canPretend: payments.canPretend(fresh),
       chat: chatLink(`Hi, I have a question about order #${fresh.number}`),
     };
   };
@@ -77,7 +75,7 @@ export function createRoutes(core) {
     needsSetup: !settings.get('store').ready,
     needsCode: !users.exists() && Boolean(core.setupCode) && !local,
     connection: user ? connection.status() : { mode: settings.get('whatsapp').mode },
-    store: { name: settings.get('store').name, currency: settings.get('store').currency, country: settings.get('store').country, timezone: settings.get('store').timezone, color: settings.get('store').color },
+    store: pick(settings.get('store'), ['name', 'status', 'currency', 'country', 'timezone', 'color']),
     team: user ? users.names() : [],
   });
 
@@ -85,7 +83,8 @@ export function createRoutes(core) {
     ['GET', '/shop', 'public', shopInfo],
     ['GET', '/shop/products', 'public', ({ query }) => products.list({ q: query.q, category: query.category }).map(publicProduct)],
     ['GET', '/shop/products/:slug', 'public', ({ params }) => {
-      const product = products.bySlug(params.slug) ?? notFound('That product');
+      const product = products.bySlug(params.slug);
+      if (!products.isForSale(product, practising())) notFound('That product');
       const { category, id } = product;
       return {
         ...publicProduct(products.view(product)),
@@ -111,9 +110,11 @@ export function createRoutes(core) {
     ['POST', '/shop/code', 'public', ({ body }) => codes.send(body.phone), [6, 30]],
     ['POST', '/shop/code/check', 'public', ({ body }) => codes.check(body.phone, body.code), [20, 30]],
     ['POST', '/shop/orders', 'public', async ({ body }) => {
+      const { status, verifyPhone } = settings.get('store');
+      if (status === 'paused') fail('We are taking a short break and cannot take orders right now. Please come back soon.', { status: 409, code: 'paused' });
       const contact = orders.shopper(body);
       if (contact.blocked) fail('We cannot take this order online. Please contact the shop.', { status: 403 });
-      if (settings.get('store').verifyPhone && codes.readPass(body.pass) !== contact.wa_id) fail('Please confirm your WhatsApp number first.', { code: 'verify_phone' });
+      if (verifyPhone && codes.available() && codes.readPass(body.pass) !== contact.wa_id) fail('Please confirm your WhatsApp number first.', { code: 'verify_phone' });
       const cart = body.cartCode ? carts.byCode(body.cartCode) : null;
       const order = await orders.create({
         contactId: contact.id,
@@ -124,6 +125,7 @@ export function createRoutes(core) {
         paymentMethod: body.paymentMethod,
         source: 'website',
         cartId: cart?.status === 'open' ? cart.id : undefined,
+        practice: practising(),
       });
       orders.notify(order, 'placed').catch((error) => core.log.error(error));
       return { token: order.token };
@@ -136,7 +138,7 @@ export function createRoutes(core) {
     ['POST', '/shop/my-orders', 'public', ({ body }) => {
       const phone = codes.readPass(body.pass) ?? fail('Please confirm your number again.', { status: 401, code: 'verify_phone' });
       const contact = contacts.byPhone(phone);
-      return { phone: formatPhone(phone), orders: contact ? orders.latestFor(contact.id, 50).map((o) => orders.publicView(o)) : [] };
+      return { phone: formatPhone(phone), orders: contact ? orders.latestFor(contact.id, 50, { practice: practising() }).map((o) => orders.publicView(o)) : [] };
     }],
   ];
 
@@ -170,6 +172,18 @@ export function createRoutes(core) {
       emit('mode.changed', {});
       return session(user);
     }],
+    ['POST', '/shop/status', 'owner', async ({ body, user }) => {
+      const status = ['open', 'paused'].includes(body.status) ? body.status : fail('Choose open or paused.');
+      const opening = practising();
+      if (status === 'open') {
+        if (!products.list({ practice: false }).length) fail('Add a product of your own first. The sample products are only for practice.', { code: 'no_products' });
+        if (!payments.methods({ practice: false }).length) fail('Choose how customers pay first. Test keys do not count, because no real money arrives.', { code: 'no_payments' });
+      }
+      settings.save('store', { status });
+      if (opening && body.clear) await clearPractice(core);
+      emit('mode.changed', {});
+      return session(user);
+    }],
     ['GET', '/countries', 'public', () => COUNTRIES.map(({ code, name, currency }) => ({ code, name, currency }))],
     ['GET', '/team', 'staff', () => users.list()],
     ['POST', '/team', 'owner', ({ body }) => users.invite(body)],
@@ -199,7 +213,7 @@ export function createRoutes(core) {
     ['POST', '/conversations/:id/products', 'staff', ({ params, body, user }) => messages.reply(params.id, shareProducts(body), { user })],
     ['POST', '/conversations/:id/orders', 'staff', async ({ params, body, user }) => {
       const contact = contacts.row(conversations.row(params.id).contact_id);
-      const order = await orders.create({ ...body, contactId: contact.id, source: 'created by you', by: user.id });
+      const order = await orders.create({ ...body, contactId: contact.id, source: 'created by you', by: user.id, practice: isRehearsal(contact.id) });
       await orders.notify(order, 'placed', { by: user.id });
       return orders.view(orders.row(order.id));
     }],
@@ -253,7 +267,7 @@ export function createRoutes(core) {
     ['GET', '/contacts', 'staff', ({ query }) => contacts.list(query)],
     ['POST', '/contacts', 'staff', ({ body }) => contacts.add(body)],
     ['POST', '/contacts/import', 'staff', ({ body }) => contacts.importRows(body.rows, { agreed: Boolean(body.agreed) })],
-    ['GET', '/contacts/:id', 'staff', ({ params }) => ({ ...contacts.details(params.id), recentOrders: orders.latestFor(params.id, 10).map(orders.view) })],
+    ['GET', '/contacts/:id', 'staff', ({ params }) => ({ ...contacts.details(params.id), recentOrders: orders.list({ contactId: params.id, limit: 10 }).orders })],
     ['PATCH', '/contacts/:id', 'staff', ({ params, body }) => contacts.update(params.id, body)],
     ['POST', '/contacts/:id/block', 'staff', ({ params, body }) => contacts.setBlocked(params.id, Boolean(body.blocked))],
     ['DELETE', '/contacts/:id', 'owner', ({ params }) => contacts.remove(params.id)],
@@ -277,9 +291,10 @@ export function createRoutes(core) {
         methodLabel: payments.label(order.payment_method),
         history: orders.history(params.id).map((e) => ({ ...e, by: names[e.by] ?? null })),
         conversationId: conversations.ensure(order.contact_id).id,
+        ownWhatsApp: orders.ownWhatsApp(order),
       };
     }],
-    ['POST', '/orders/quote', 'staff', ({ body }) => carts.quote(body)],
+    ['POST', '/orders/quote', 'staff', ({ body }) => carts.quote({ items: body.items, coupon: body.coupon, practice: isRehearsal(body.contactId) })],
     ['PATCH', '/orders/:id', 'staff', ({ params, body }) => orders.setNote(params.id, body.note)],
     ['POST', '/orders/:id/status', 'staff', ({ params, body, user }) => orders.setStatus(params.id, body.status, { ...body, by: user.id })],
     ['POST', '/orders/:id/paid', 'staff', ({ params, user }) => orders.markPaid(params.id, { by: user.id })],
@@ -288,6 +303,13 @@ export function createRoutes(core) {
       const order = orders.row(params.id);
       if (order.payment_status !== 'pending' || order.status === 'cancelled') fail('This order is not waiting for payment.');
       return (await orders.notify(order, 'placed', { by: user.id })) ?? fail('This customer cannot be messaged, or order updates are switched off.');
+    }],
+    ['GET', '/carts', 'staff', () => automations.leftCarts()],
+    ['POST', '/carts/:id/remind', 'staff', async ({ params, body }) => {
+      const cart = carts.row(params.id) ?? notFound('That cart');
+      // The owner sent this one from their own WhatsApp.
+      if (body.byHand) return void carts.markReminded(cart.id);
+      return (await automations.remindCart({ cartId: cart.id, force: true })) ?? fail('This customer cannot be reminded. WhatsApp only allows an offer to people who agreed to get them.');
     }],
     ['GET', '/coupons', 'staff', () => carts.coupons.list()],
     ['POST', '/coupons', 'staff', ({ body }) => carts.coupons.create(body)],
@@ -321,7 +343,7 @@ export function createRoutes(core) {
     const contact = preparePractice(core);
     if (kind === 'menu') practice.act(contact, { type: 'text', text: 'Hi' });
     else if (kind === 'cart') {
-      const product = products.list().find((p) => p.stock !== 0) ?? fail('Add a product first.');
+      const product = products.list({ practice: true }).find((p) => p.stock !== 0) ?? fail('Add a product first.');
       const cart = carts.openFor(contact.id) ?? carts.save({ items: [{ productId: product.id, option: product.options?.values[0], quantity: 1 }], contactId: contact.id, source: 'web' });
       await automations.remindCart({ cartId: cart.id, force: true });
     } else if (kind === 'review') {
@@ -336,18 +358,28 @@ export function createRoutes(core) {
     ['GET', '/home', 'staff', ({ user }) => ({ ...reports.home(user), alerts: alerts.list(), checklist: checklist(), startedToday: campaigns.startedToday() })],
     ['DELETE', '/alerts/:id', 'staff', ({ params }) => alerts.dismiss(params.id)],
     ['GET', '/reports', 'staff', ({ query }) => reports.overview(query)],
-    ['GET', '/settings', 'staff', () => ({ ...Object.fromEntries([...SECTIONS, 'whatsapp'].map((s) => [s, settings.visible(s)])), publicUrl: core.publicUrl(), chatLink: chatLink() })],
+    ['GET', '/settings', 'staff', () => ({ ...Object.fromEntries([...SECTIONS, 'whatsapp'].map((s) => [s, settings.visible(s)])), publicUrl: core.publicUrl(), chatLink: chatLink(), testKeys: payments.testKeys() })],
     ['PATCH', '/settings/:section', 'owner', ({ params, body }) => (SECTIONS.includes(params.section) ? settings.update(params.section, body) : notFound('That setting'))],
-    ['POST', '/connection', 'owner', ({ body }) => connection.save(body)],
+    ['POST', '/connection', 'owner', async ({ body }) => {
+      const saved = connection.save(body);
+      // A linked catalogue is of no use while WhatsApp hides it from customers.
+      if (body.catalogId) await api().setShop({ cart: true, visible: true });
+      return saved;
+    }],
     ['POST', '/connection/check', 'owner', async () => ({ steps: await connection.check() })],
     ['POST', '/connection/live', 'owner', () => connection.goLive()],
     ['POST', '/connection/practice', 'owner', () => connection.backToPractice()],
-    ['GET', '/profile', 'staff', () => api().profile()],
+    ['GET', '/profile', 'staff', async () => ({ ...(await api().profile()), calling: await api().canBeCalled().catch(() => false) })],
     ['PUT', '/profile', 'owner', async ({ body }) => {
+      if (body.photo) {
+        const { bytes, mime, filename } = await core.media.read(body.photo);
+        await api().saveProfile({ profile_picture_handle: await api().sampleHandle(bytes, mime, filename ?? 'photo.jpg') });
+        return {};
+      }
       const websites = (body.websites ?? []).map((w) => oneLine(w, 256)).filter(Boolean).slice(0, 2);
       const fields = { about: oneLine(body.about, 139), description: oneLine(body.description, 512), address: oneLine(body.address, 256), email: oneLine(body.email, 128), websites, vertical: body.vertical || undefined };
       await api().saveProfile(Object.fromEntries(Object.entries(fields).filter(([, v]) => v !== undefined && v !== '')));
-      return api().profile();
+      return {};
     }],
     ['POST', '/profile/greeting', 'owner', async () => {
       await api().setGreeting({
@@ -373,6 +405,7 @@ export function createRoutes(core) {
       { id: 'product', done: real('SELECT 1 FROM products WHERE demo = 0 LIMIT 1') },
       { id: 'store', done: Boolean(store.address || store.about || store.returns) },
       { id: 'payments', done: real("SELECT 1 FROM settings WHERE key = 'payments'") },
+      { id: 'open', done: !practising() },
       { id: 'live', done: !isPractice() },
     ];
   }

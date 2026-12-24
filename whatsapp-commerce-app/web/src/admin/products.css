@@ -1,0 +1,20 @@
+.product-row { grid-template-columns: 56px minmax(0, 1fr) auto 124px; }
+.product-row .stock { justify-self: end; }
+.photos { display: grid; grid-template-columns: repeat(auto-fill, minmax(128px, 1fr)); gap: 10px; }
+.photos figure { position: relative; border-radius: 12px; overflow: hidden; aspect-ratio: 1; background: var(--soft); }
+.photos img { width: 100%; height: 100%; object-fit: cover; }
+.photos figcaption { position: absolute; inset: auto 6px 6px; display: flex; align-items: center; justify-content: space-between; gap: 6px; }
+.photos figcaption span { padding: 3px 9px; border-radius: 99px; background: rgb(10 28 21 / 78%); color: #fff; font-size: 12.5px; font-weight: 600; }
+.photos .icon-btn { width: 32px; height: 32px; background: rgb(255 255 255 / 92%); color: #12211a; }
+.photos .icon-btn svg { width: 17px; height: 17px; }
+.chips { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; min-height: 42px; padding: 5px 8px; border: 1px solid var(--line); border-radius: 10px; background: var(--panel); }
+.chips:focus-within { outline: 2px solid var(--primary); outline-offset: -1px; }
+.chips input { flex: 1; min-width: 90px; padding: 4px; border: 0; background: none; outline: none; }
+.chip { display: inline-flex; align-items: center; gap: 4px; padding: 3px 4px 3px 11px; border-radius: 99px; background: var(--primary-soft); color: var(--primary-ink); font-size: 14px; font-weight: 600; }
+.chip button { display: grid; place-items: center; width: 22px; height: 22px; padding: 0; border: 0; border-radius: 50%; background: none; }
+.chip button:hover { background: color-mix(in srgb, var(--primary) 22%, transparent); }
+.chip svg { width: 13px; height: 13px; }
+@media (max-width: 760px) {
+  .product-row { grid-template-columns: 56px minmax(0, 1fr) auto; }
+  .product-row .stock { grid-column: 2 / -1; justify-self: start; }
+}

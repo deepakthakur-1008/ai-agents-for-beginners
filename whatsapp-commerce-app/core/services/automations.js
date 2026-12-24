@@ -1,12 +1,26 @@
-import { isUsNumber } from '../lib/places.js';
+import { formatPhone, isUsNumber } from '../lib/places.js';
+import { DAY, MINUTE } from '../lib/time.js';
 import { clean, fail, newId, notFound, oneLine } from '../lib/util.js';
 
 /** Messages the app sends by itself at the right moment, and the replies the owner writes for it. */
-export function automationService({ db, now, emit, settings, contacts, conversations, templates, messages, carts, orders, bot, jobs, publicUrl }) {
+export function automationService({ db, now, emit, settings, practising, contacts, conversations, templates, messages, carts, orders, bot, jobs, publicUrl }) {
   const firstName = (contact) => {
     const name = contacts.displayName(contact);
     return /^[+\d@]/.test(name) ? 'there' : name.split(/\s+/)[0];
   };
+
+  function reminder(cart, contact, quote) {
+    const { coupon } = settings.get('automations').cart;
+    const works = coupon && !carts.quote({ items: quote.lines, coupon, practice: carts.isPractice(cart) }).couponProblem;
+    const code = works ? coupon.toUpperCase() : '';
+    const items = carts.itemsText(quote);
+    return {
+      items,
+      code,
+      url: `${publicUrl()}/shop/cart/${cart.code}${code ? `?code=${code}` : ''}`,
+      text: `Hi ${firstName(contact)}, you left ${items} in your cart. We saved it for you.${code ? ` Use code ${code} to pay less.` : ''}`,
+    };
+  }
 
   async function remindCart({ cartId, force = false }) {
     const { cart: automation } = settings.get('automations');
@@ -15,16 +29,14 @@ export function automationService({ db, now, emit, settings, contacts, conversat
     if (!automation.enabled && !force) return null;
     const contact = contacts.row(cart.contact_id);
     const quote = carts.view(cart);
-    if (!quote.lines.length || contact.blocked || contact.opted_out_at) return null;
+    if (!quote.lines.length || contact.blocked || contact.opted_out_at || !contacts.canMessage(contact)) return null;
     const conversation = conversations.ensure(contact.id);
-    const code = automation.coupon && !carts.quote({ items: quote.lines, coupon: automation.coupon }).couponProblem ? automation.coupon.toUpperCase() : '';
-    const items = carts.itemsText(quote);
+    const { text, items, code, url } = reminder(cart, contact, quote);
     let message;
     if (conversations.isOpen(conversation)) {
-      const text = `Hi ${firstName(contact)}, you left ${items} in your cart. We saved it for you.${code ? ` Use code ${code} to pay less.` : ''}`;
       message =
         cart.source === 'web'
-          ? { type: 'cta', text, label: 'Finish my order', url: `${publicUrl()}/shop/cart/${cart.code}${code ? `?code=${code}` : ''}` }
+          ? { type: 'cta', text, label: 'Finish my order', url }
           : { type: 'buttons', text, buttons: [{ id: 'cart:checkout', title: 'Checkout' }, { id: 'cart:clear', title: 'No thanks' }] };
     } else {
       // A reminder counts as marketing, so it needs permission.
@@ -42,7 +54,7 @@ export function automationService({ db, now, emit, settings, contacts, conversat
     const order = db.get('SELECT * FROM orders WHERE id = ?', orderId);
     if (!order || order.rating || order.status !== 'delivered') return null;
     const contact = contacts.row(order.contact_id);
-    if (contact.blocked || !contact.updates_opt_in) return null;
+    if (contact.blocked || !contact.updates_opt_in || !contacts.canMessage(contact)) return null;
     if (conversations.isOpen(conversations.ensure(contact.id))) {
       return messages.send(
         contact.id,
@@ -77,6 +89,33 @@ export function automationService({ db, now, emit, settings, contacts, conversat
   return {
     remindCart,
     askReview,
+
+    /** Carts of people who agreed to hear from the shop and then left without ordering. */
+    leftCarts() {
+      const rows = db.all(
+        `SELECT k.* FROM carts k JOIN contacts c ON c.id = k.contact_id
+         WHERE k.status = 'open' AND k.updated_at BETWEEN ? AND ? AND c.blocked = 0 AND c.opted_out_at IS NULL AND ${practising() ? '1 = 1' : 'c.demo = 0'}
+         ORDER BY k.updated_at DESC LIMIT 100`,
+        now() - 30 * DAY, now() - 10 * MINUTE,
+      );
+      return rows.flatMap((cart) => {
+        const contact = contacts.row(cart.contact_id);
+        const quote = carts.view(cart);
+        if (!quote.lines.length) return [];
+        const { text, items, url } = reminder(cart, contact, quote);
+        return {
+          id: cart.id,
+          items,
+          total: quote.total,
+          currency: quote.currency,
+          updatedAt: cart.updated_at,
+          remindedAt: cart.reminded_at,
+          contact: { id: contact.id, name: contacts.displayName(contact), phone: formatPhone(contact.wa_id) },
+          // Until WhatsApp is connected, the owner sends the reminder from their own WhatsApp.
+          ownWhatsApp: contacts.canMessage(contact) || !contact.wa_id ? null : `https://wa.me/${contact.wa_id}?text=${encodeURIComponent(`${text}\n\n${url}`)}`,
+        };
+      });
+    },
     rules: bot.rules.list,
     addRule(input) {
       const rule = readRule(input);

@@ -73,15 +73,15 @@ export function callService({ db, now, emit, api, contacts, conversations, messa
     ringing: () => db.all("SELECT * FROM calls WHERE status IN ('ringing', 'active') AND started_at > ?", now() - 60 * MINUTE).map(view),
 
     canCall(contact) {
-      return Boolean(contact.call_permission_until && contact.call_permission_until > now());
+      return contacts.canMessage(contact) && contact.call_permission_until > now();
     },
 
     async start(conversationId, sdp, user) {
       const conversation = conversations.row(conversationId);
       const contact = contacts.row(conversation.contact_id);
+      if (!contacts.canMessage(contact)) fail(contact.demo ? 'This is a practice customer.' : 'WhatsApp is not connected yet.');
       if (!this.canCall(contact)) fail('This customer has not allowed you to call them. Ask for permission first.', { code: 'call_permission' });
       if (!contact.wa_id) fail('This customer hides their number, so ask them to call you.');
-      if (contact.demo && api().mode === 'live') fail('This is a practice customer.');
       const result = await api().call('connect', { to: contact.wa_id, session: { sdp_type: 'offer', sdp } });
       const call = create(conversation, 'out', result.calls[0].id, user.id);
       emit('call.changed', { call: view(call) });

@@ -23,6 +23,10 @@ const STATUS_TEXT = {
 
 export function botService({ db, now, api, settings, contacts, conversations, messages, products, carts, orders, payments, publicUrl, log }) {
   const store = () => settings.get('store');
+  // Whoever writes on the practice phone may buy the sample products. Real customers may not.
+  const practice = () => api().mode === 'demo';
+  const listed = (query) => products.list({ ...query, practice: practice() });
+  const categories = () => products.categories({ practice: practice() });
   const buttons = (text, list, extra = {}) => ({
     type: 'buttons',
     text: clip(text, 1024),
@@ -40,7 +44,7 @@ export function botService({ db, now, api, settings, contacts, conversations, me
     const { text } = settings.get('automations').menu;
     const body = [fill(text, words(contact)), note].filter(Boolean).join('\n\n');
     const choices = [];
-    if (products.categories().length || products.list({ limit: 1 }).length) choices.push(['menu:products', MENU.products]);
+    if (listed({ limit: 1 }).length) choices.push(['menu:products', MENU.products]);
     choices.push(['menu:orders', MENU.orders]);
     const extras = db
       .all('SELECT id, menu_label FROM rules WHERE enabled = 1 AND menu_label IS NOT NULL ORDER BY created_at LIMIT 7')
@@ -70,7 +74,7 @@ export function botService({ db, now, api, settings, contacts, conversations, me
 
   // ---- Shopping
 
-  const canUseLinks = () => api().mode === 'demo' || publicUrl().startsWith('https://');
+  const canUseLinks = () => practice() || publicUrl().startsWith('https://');
   const price = (p) => (p.compareAt ? `${carts.money(p.price)} (was ${carts.money(p.compareAt)})` : carts.money(p.price));
 
   /** One product: its photo with buttons. */
@@ -106,8 +110,8 @@ export function botService({ db, now, api, settings, contacts, conversations, me
   function browse(category = null) {
     const inStock = (list) => list.filter((p) => p.stock !== 0);
     const link = `${publicUrl()}/shop`;
-    const categories = products.categories();
-    if (!category && categories.length > 1) {
+    const groups = categories();
+    if (!category && groups.length > 1) {
       return {
         type: 'list',
         text: 'What are you looking for?',
@@ -115,14 +119,14 @@ export function botService({ db, now, api, settings, contacts, conversations, me
         sections: [
           {
             rows: [
-              ...categories.slice(0, 9).map((c) => ({ id: `cat:${c.name}`, title: clip(c.name, 24), description: `${c.count} ${c.count === 1 ? 'product' : 'products'}` })),
+              ...groups.slice(0, 9).map((c) => ({ id: `cat:${c.name}`, title: clip(c.name, 24), description: `${c.count} ${c.count === 1 ? 'product' : 'products'}` })),
               { id: 'cat:*', title: 'Everything' },
             ],
           },
         ],
       };
     }
-    const all = inStock(products.list({ category: category && category !== '*' ? category : '' }));
+    const all = inStock(listed({ category: category && category !== '*' ? category : '' }));
     if (!all.length) return buttons('There is nothing here right now. Please check again soon.', [['menu:person', MENU.person]]);
     const more = all.length > 10 ? ` Showing 10 of ${all.length}. See them all at ${link}` : '';
     return productsMessage(all, `${category && category !== '*' ? category : 'Our products'}. Tap “Buy now” to add one to your cart.${more}`);
@@ -137,7 +141,7 @@ export function botService({ db, now, api, settings, contacts, conversations, me
 
   function addToCart(contact, sku, option) {
     const found = products.bySku(sku);
-    if (!found || !found.active) return buttons('Sorry, that is no longer for sale.', [['menu:products', MENU.products]]);
+    if (!products.isForSale(found, practice())) return buttons('Sorry, that is no longer for sale.', [['menu:products', MENU.products]]);
     const product = products.view(found);
     if (product.stock === 0) return buttons(`Sorry, ${product.name} is sold out.`, [['menu:products', 'See other products']]);
     if (product.options && !product.options.values.includes(option)) {
@@ -181,7 +185,7 @@ export function botService({ db, now, api, settings, contacts, conversations, me
 
   function askPayment(conversation, flow, address) {
     const quote = carts.view(carts.row(flow.cartId));
-    const methods = payments.methods();
+    const methods = payments.methods({ practice: practice() });
     conversations.setFlow(conversation.id, { ...flow, step: 'payment', address });
     const text = `${carts.summary(quote)}\n\nDeliver to:\n${clip(address.text, 300)}\n\nChoose how to pay, and we will place your order. To change the address, type the new one.`;
     if (methods.length <= 3) return buttons(text, methods.map((m) => [`pay:${m.id}`, m.label]));
@@ -400,7 +404,7 @@ export function botService({ db, now, api, settings, contacts, conversations, me
 
     const slug = text.match(/\/shop\/p\/([\p{L}\p{N}-]+)/u)?.[1];
     const asked = slug ? products.bySlug(slug) : content.about ? products.bySku(content.about) : null;
-    if (asked && conversation.bot_paused_until <= now()) return productMessage(products.view(asked));
+    if (products.isForSale(asked, practice()) && conversation.bot_paused_until <= now()) return productMessage(products.view(asked));
 
     // From here on the replies are general, so they stay out of the way once a person has joined the chat.
     if (conversation.bot_paused_until > now()) return undefined;
@@ -414,7 +418,7 @@ export function botService({ db, now, api, settings, contacts, conversations, me
       if (TRACK_WORDS.test(text)) return trackOrders(contact);
       if (SHOP_WORDS.test(text)) return browse();
       if (/^\S.{2,40}$/.test(text) && text.split(/\s+/).length <= 4) {
-        const found = products.list({ q: text.replace(/[?!.]+$/, '') }).filter((p) => p.name.toLowerCase().includes(text.toLowerCase().replace(/[?!.]+$/, '')));
+        const found = listed({ q: text.replace(/[?!.]+$/, '') }).filter((p) => p.name.toLowerCase().includes(text.toLowerCase().replace(/[?!.]+$/, '')));
         if (found.length) return productsMessage(found, 'Here is what we found.');
       }
     }

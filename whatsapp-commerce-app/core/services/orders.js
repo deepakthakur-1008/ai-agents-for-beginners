@@ -17,6 +17,8 @@ const UPDATE_TEXT = {
   cancelled: ({ order, name }) => `Hi ${name}, your order ${order} has been cancelled. Reply here if you have any questions.`,
 };
 
+const UNPAID_LIFE = 48 * HOUR;
+
 const UPDATE_TEMPLATE = {
   paid: 'payment_received',
   packed: 'order_packed',
@@ -25,7 +27,7 @@ const UPDATE_TEMPLATE = {
   cancelled: 'order_cancelled',
 };
 
-export function orderService({ db, now, emit, settings, contacts, conversations, carts, templates, messages, jobs, payments, alerts, publicUrl }) {
+export function orderService({ db, now, emit, settings, api, practising, contacts, conversations, carts, templates, messages, jobs, payments, alerts, publicUrl, log: logger }) {
   const row = (id) => db.get('SELECT * FROM orders WHERE id = ?', id) ?? notFound('That order');
   const label = (order) => `#${order.number}`;
   const pageUrl = (order) => `${publicUrl()}/shop/order/${order.token}`;
@@ -60,10 +62,11 @@ export function orderService({ db, now, emit, settings, contacts, conversations,
       trackingUrl: order.tracking_url ?? '',
       source: order.source,
       rating: order.rating,
+      practice: Boolean(order.demo),
       createdAt: order.created_at,
       updatedAt: order.updated_at,
       pageUrl: pageUrl(order),
-      contact: { id: contact.id, name: contacts.displayName(contact), phone: formatPhone(contact.wa_id), practice: Boolean(contact.demo) },
+      contact: { id: contact.id, name: contacts.displayName(contact), phone: formatPhone(contact.wa_id) },
     };
   }
 
@@ -73,24 +76,30 @@ export function orderService({ db, now, emit, settings, contacts, conversations,
   };
   const deliveryText = (order) => [order.courier, order.tracking_number && `number ${order.tracking_number}`].filter(Boolean).join(', ');
 
+  const updateText = (order, step) =>
+    UPDATE_TEXT[step]({ order: label(order), name: firstName(order), total: money(order), method: order.payment_method, delivery: deliveryText(order) });
+
+  /** Until WhatsApp is connected, this opens the owner's own WhatsApp with the update already written. */
+  function ownWhatsApp(order) {
+    const contact = contacts.row(order.contact_id);
+    if (api().mode === 'live' || order.demo || contact.demo || contact.blocked || !contact.wa_id) return null;
+    const step = order.status === 'new' ? 'placed' : order.status === 'confirmed' ? (order.payment_status === 'paid' ? 'paid' : 'placed') : order.status;
+    const link = order.status === 'shipped' && order.tracking_url ? order.tracking_url : pageUrl(order);
+    return `https://wa.me/${contact.wa_id}?text=${encodeURIComponent(`${updateText(order, step)}\n\n${link}`)}`;
+  }
+
   /** Tells the customer what happened: as a normal message while the chat is open, otherwise with a template. */
   async function notify(order, step, { by = 'bot' } = {}) {
     const rules = settings.get('automations').orders;
     if (!rules.enabled || !rules[step]) return null;
     const contact = contacts.row(order.contact_id);
-    if (!contact.updates_opt_in || contact.blocked) return null;
+    if (!contact.updates_opt_in || contact.blocked || !contacts.canMessage(contact)) return null;
     const conversation = conversations.ensure(contact.id);
     const name = firstName(order);
     const mustPay = step === 'placed' && order.payment_method !== 'cod';
     let message;
     if (conversations.isOpen(conversation)) {
-      const text = UPDATE_TEXT[step]({
-        order: label(order),
-        name,
-        total: money(order),
-        method: order.payment_method,
-        delivery: deliveryText(order),
-      });
+      const text = updateText(order, step);
       const details = step === 'placed' ? `\n\n${orderLines(order)}` : '';
       message = {
         type: 'cta',
@@ -115,6 +124,13 @@ export function orderService({ db, now, emit, settings, contacts, conversations,
     }
     return messages.send(contact.id, message, { by });
   }
+
+  /** What was just saved stays saved, even when the message about it cannot be sent. */
+  const tellCustomer = (order, step) =>
+    notify(order, step).catch((error) => {
+      logger.warn(`Order update not sent: ${error.message}`);
+      return null;
+    });
 
   function orderLines(order) {
     const items = parseJson(order.items, []);
@@ -143,19 +159,30 @@ export function orderService({ db, now, emit, settings, contacts, conversations,
     return { ...parts, text: written || 'Location shared on the map' };
   }
 
-  const finished = new Set(['cancelled', 'delivered']);
+  /** A practice order never takes from real stock. */
+  const countsStock = (practice, productId) => !practice || Boolean(db.get('SELECT demo FROM products WHERE id = ?', productId)?.demo);
 
-  return {
+  jobs.handle('unpaid_order', async ({ orderId }) => {
+    const order = db.get('SELECT * FROM orders WHERE id = ?', orderId);
+    if (order?.status !== 'new') return;
+    // Ask the payment company one last time, in case its notification never came.
+    await payments.refresh(order);
+    if (row(orderId).status === 'new') await service.setStatus(orderId, 'cancelled');
+  });
+
+  const service = {
     row,
     view,
     label,
     pageUrl,
     orderLines,
+    ownWhatsApp,
     notify,
     deliveryText,
 
     byToken: (token) => db.get('SELECT * FROM orders WHERE token = ?', String(token)),
-    latestFor: (contactId, limit = 5) => db.all('SELECT * FROM orders WHERE contact_id = ? ORDER BY created_at DESC LIMIT ?', contactId, limit),
+    latestFor: (contactId, limit = 5, { practice = Boolean(contacts.row(contactId).demo) } = {}) =>
+      db.all('SELECT * FROM orders WHERE contact_id = ? AND demo = ? ORDER BY created_at DESC LIMIT ?', contactId, practice, limit),
     history: (id) => db.all('SELECT kind, detail, by, created_at AS at FROM order_events WHERE order_id = ? ORDER BY id', id),
 
     /** What a shopper sees on their order page. The link itself is the key, so no phone number here. */
@@ -169,7 +196,9 @@ export function orderService({ db, now, emit, settings, contacts, conversations,
     },
 
     list({ status = '', q = '', contactId = '', limit = 50, offset = 0 } = {}) {
-      const where = ['1 = 1'];
+      // Once the shop is open, practice orders move out of the way.
+      const shown = status === 'practice' ? 'o.demo = 1' : practising() || contactId ? '1 = 1' : 'o.demo = 0';
+      const where = [shown];
       const params = [];
       if (status === 'todo') where.push("o.status IN ('confirmed', 'packed')");
       else if (STATUSES.includes(status)) {
@@ -189,35 +218,40 @@ export function orderService({ db, now, emit, settings, contacts, conversations,
       const from = `FROM orders o JOIN contacts c ON c.id = o.contact_id WHERE ${where.join(' AND ')}`;
       return {
         total: db.get(`SELECT count(*) AS n ${from}`, ...params).n,
-        counts: Object.fromEntries(db.all('SELECT status, count(*) AS n FROM orders GROUP BY status').map((r) => [r.status, r.n])),
+        counts: {
+          ...Object.fromEntries(db.all(`SELECT status, count(*) AS n FROM orders o WHERE ${practising() ? '1 = 1' : 'o.demo = 0'} GROUP BY status`).map((r) => [r.status, r.n])),
+          practice: practising() ? 0 : db.get('SELECT count(*) AS n FROM orders WHERE demo = 1').n,
+        },
         orders: db.all(`SELECT o.* ${from} ORDER BY o.created_at DESC LIMIT ? OFFSET ?`, ...params, Math.min(200, Number(limit) || 50), Number(offset) || 0).map(view),
       };
     },
 
     /** Places an order. Prices and stock are checked again here, whatever the browser says. */
-    async create({ contactId, items, coupon, address, note, paymentMethod, source, cartId, by = null }) {
-      const quote = carts.quote({ items, coupon });
+    async create({ contactId, items, coupon, address, note, paymentMethod, source, cartId, practice = false, by = null }) {
+      const demo = practice || Boolean(contacts.row(contactId).demo);
+      const quote = carts.quote({ items, coupon, practice: demo });
       if (!quote.lines.length) fail('Your cart is empty.');
       if (quote.problems.length) fail(quote.problems.join(' '), { code: 'cart_changed' });
       if (coupon && quote.couponProblem) fail(quote.couponProblem, { code: 'cart_changed' });
-      if (!payments.methods().some((m) => m.id === paymentMethod)) fail('Choose how you want to pay.');
+      if (!payments.methods({ practice: demo }).some((m) => m.id === paymentMethod)) fail('Choose how you want to pay.');
       const where = readAddress(address);
       const id = newId('ord');
       db.tx(() => {
         for (const line of quote.lines) {
+          if (!countsStock(demo, line.productId)) continue;
           const result = db.run('UPDATE products SET stock = stock - ? WHERE id = ? AND (stock IS NULL OR stock >= ?)', line.quantity, line.productId, line.quantity);
           if (!result.changes) fail(`${line.name} has just sold out.`, { code: 'cart_changed' });
         }
-        if (quote.coupon) db.run('UPDATE coupons SET used = used + 1 WHERE code = ?', quote.coupon.code);
+        if (quote.coupon && !demo) db.run('UPDATE coupons SET used = used + 1 WHERE code = ?', quote.coupon.code);
         const number = (db.get('SELECT max(number) AS n FROM orders').n ?? 1000) + 1;
         const cod = paymentMethod === 'cod';
         db.run(
           `INSERT INTO orders (id, number, token, contact_id, status, payment_method, payment_status, items, subtotal, discount, coupon, shipping, tax, total,
-             currency, address, note, source, created_at, updated_at)
-           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+             currency, address, note, source, demo, created_at, updated_at)
+           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
           id, number, newToken(24), contactId, cod ? 'confirmed' : 'new', paymentMethod, cod ? 'cod' : 'pending', JSON.stringify(quote.lines),
           quote.subtotal, quote.discount, quote.coupon?.code ?? null, quote.shipping, quote.tax, quote.total, quote.currency, JSON.stringify(where),
-          clean(note, 500) || null, source, now(), now(),
+          clean(note, 500) || null, source, demo, now(), now(),
         );
         log(id, 'new', null, by);
         if (cod) log(id, 'confirmed', null, by);
@@ -229,6 +263,8 @@ export function orderService({ db, now, emit, settings, contacts, conversations,
           where.text, contact.profile_name ? null : where.name || null, contactId,
         );
       });
+      // Someone who never pays online should not keep a product from others for ever.
+      if (['razorpay', 'stripe', 'practice'].includes(paymentMethod) && !by) jobs.replace(`unpaid:${id}`, 'unpaid_order', now() + UNPAID_LIFE, { orderId: id });
       emit('order.new', { order: view(row(id)) });
       emit('products.changed', {});
       return row(id);
@@ -248,9 +284,9 @@ export function orderService({ db, now, emit, settings, contacts, conversations,
         );
         if (status === 'cancelled') {
           for (const item of parseJson(order.items, [])) {
-            db.run('UPDATE products SET stock = stock + ? WHERE id = ? AND stock IS NOT NULL', item.quantity, item.productId);
+            if (countsStock(order.demo, item.productId)) db.run('UPDATE products SET stock = stock + ? WHERE id = ? AND stock IS NOT NULL', item.quantity, item.productId);
           }
-          if (order.coupon) db.run('UPDATE coupons SET used = max(0, used - 1) WHERE code = ?', order.coupon);
+          if (order.coupon && !order.demo) db.run('UPDATE coupons SET used = max(0, used - 1) WHERE code = ?', order.coupon);
         }
         if (status === 'delivered' && order.payment_status === 'cod') db.run("UPDATE orders SET payment_status = 'paid' WHERE id = ?", id);
         log(id, status, status === 'shipped' ? deliveryText(row(id)) || null : null, by);
@@ -258,10 +294,11 @@ export function orderService({ db, now, emit, settings, contacts, conversations,
       const next = row(id);
       const review = settings.get('automations').review;
       if (status === 'delivered' && review.enabled) jobs.replace(`review:${id}`, 'review_request', now() + review.hours * HOUR, { orderId: id });
-      if (finished.has(status) && status !== 'delivered') jobs.cancel(`review:${id}`);
+      if (status === 'cancelled') jobs.cancel(`review:${id}`);
+      if (status !== 'new') jobs.cancel(`unpaid:${id}`);
       emit('order.changed', { id });
       if (status === 'cancelled') emit('products.changed', {});
-      const sent = tell && ['packed', 'shipped', 'delivered', 'cancelled'].includes(status) ? await notify(next, status) : null;
+      const sent = tell && ['packed', 'shipped', 'delivered', 'cancelled'].includes(status) ? await tellCustomer(next, status) : null;
       return { ...view(row(id)), sent };
     },
 
@@ -282,7 +319,8 @@ export function orderService({ db, now, emit, settings, contacts, conversations,
         alerts.raise(`paid:${id}`, 'warning', `Order ${label(order)} was cancelled, but the customer has now paid ${money(order)}. Please refund them.`);
         return view(row(id));
       }
-      await notify(row(id), 'paid');
+      jobs.cancel(`unpaid:${id}`);
+      await tellCustomer(row(id), 'paid');
       return view(row(id));
     },
 
@@ -311,10 +349,14 @@ export function orderService({ db, now, emit, settings, contacts, conversations,
     /** Finds or adds the shopper from the number typed at checkout. */
     shopper({ name, phone, marketing }) {
       if (!normalizePhone(phone, settings.get('store').country)) fail('Enter your WhatsApp number with its country code.');
-      const contact = contacts.fromPhone(phone, { name, source: 'website' });
-      contacts.allowUpdates(contact.id);
-      if (marketing) contacts.setMarketing(contact.id, true, 'website checkout');
+      const contact = contacts.fromPhone(phone, { name, source: 'website', practice: practising() });
+      // Someone's real wishes do not change because their number was typed in a practice shop.
+      if (contact.demo || !practising()) {
+        contacts.allowUpdates(contact.id);
+        if (marketing) contacts.setMarketing(contact.id, true, 'website checkout');
+      }
       return contacts.row(contact.id);
     },
   };
+  return service;
 }

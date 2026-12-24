@@ -1,0 +1,54 @@
+.phone { position: relative; display: flex; flex-direction: column; width: 100%; height: 100dvh; background: var(--panel); overflow: hidden; }
+.phone.embedded { height: 100%; }
+.phone-top { display: flex; align-items: center; justify-content: space-between; gap: 6px; padding: 4px 6px; background: var(--accent-soft); color: var(--accent-ink); }
+.phone-you { display: inline-flex; align-items: center; gap: 5px; min-height: 36px; padding: 4px 10px; border: 0; border-radius: 9px; background: none; font-size: 14px; text-align: left; }
+.phone-you:hover { background: rgb(0 0 0 / 6%); }
+.phone-you svg { width: 16px; height: 16px; flex: none; }
+.phone-top .icon-btn { width: 36px; height: 36px; color: inherit; }
+.phone-head { display: flex; align-items: center; gap: 10px; padding: 8px 6px 8px 12px; border-bottom: 1px solid var(--line); }
+.phone-head > div { flex: 1; min-width: 0; line-height: 1.25; }
+.phone-head strong, .phone-head small { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.phone-head small { color: var(--ink-3); }
+.phone-shop { display: grid; place-items: center; width: 40px; height: 40px; flex: none; border-radius: 50%; color: #fff; font-size: 18px; font-weight: 700; }
+.phone .thread-list { padding-inline: 10px; }
+.phone .stack { max-width: 88%; }
+.phone .stack.wide { width: 88%; max-width: 330px; }
+.phone-start { display: flex; flex-wrap: wrap; justify-content: center; gap: 7px; padding: 10px; border-top: 1px solid var(--line); }
+.phone-start button { padding: 7px 13px; border: 1px solid var(--primary); border-radius: 99px; background: none; color: var(--primary-ink); font-weight: 600; font-size: 14px; }
+.phone-start button:hover { background: var(--primary-soft); }
+.phone-write { display: flex; align-items: center; gap: 4px; padding: 8px calc(8px + env(safe-area-inset-right)) calc(8px + env(safe-area-inset-bottom)) 6px; border-top: 1px solid var(--line); }
+.phone-write .input { flex: 1; border-radius: 22px; padding-inline: 16px; }
+.icon-btn.send { background: var(--primary); color: var(--on-primary); border-radius: 50%; }
+.icon-btn.send:hover:not(:disabled) { background: var(--primary-hover); color: var(--on-primary); }
+.recording { flex: 1; display: flex; align-items: center; gap: 9px; font-weight: 600; }
+.recording i { width: 10px; height: 10px; border-radius: 50%; background: var(--danger); animation: typing 1.2s infinite; }
+
+.sheet-back { position: absolute; inset: 0; z-index: 5; display: flex; align-items: flex-end; background: rgb(8 24 18 / 45%); }
+.sheet { width: 100%; max-height: 82%; display: flex; flex-direction: column; border-radius: 16px 16px 0 0; background: var(--panel); animation: rise 0.18s ease-out; }
+.sheet header { display: flex; align-items: center; justify-content: space-between; padding: 10px 8px 6px 16px; }
+.sheet-body { overflow-y: auto; padding: 4px 16px calc(16px + env(safe-area-inset-bottom)); }
+.sheet-list h4 { font-size: 13px; color: var(--ink-3); padding: 8px 0 2px; }
+.sheet-list button { display: block; width: 100%; padding: 12px 4px; border: 0; border-bottom: 1px solid var(--line); background: none; text-align: left; font-weight: 550; }
+.sheet-list button:hover { background: var(--hover); }
+.sheet-list small { display: block; font-weight: 400; color: var(--ink-3); }
+.sheet-buttons { display: grid; gap: 8px; padding-top: 8px; }
+.sheet-buttons.stick { position: sticky; bottom: -16px; padding-bottom: 12px; background: var(--panel); }
+.sheet-products li { display: flex; align-items: center; gap: 12px; padding: 8px 0; border-bottom: 1px solid var(--line); }
+.sheet-products img { width: 52px; height: 52px; border-radius: 9px; object-fit: cover; }
+.sheet-products span { flex: 1; min-width: 0; }
+.sheet-products strong, .sheet-products small { display: block; }
+
+.phone-call { position: absolute; inset: 0; z-index: 6; display: grid; justify-items: center; align-content: center; gap: 8px; padding: 24px; background: #0f2a21; color: #fff; text-align: center; }
+.phone-call strong { font-size: 20px; margin-top: 8px; }
+.phone-call small { max-width: 28ch; opacity: 0.8; }
+.phone-call > div { display: flex; gap: 32px; margin-top: 28px; }
+.pick-up, .hang-up { display: grid; place-items: center; width: 60px; height: 60px; border: 0; border-radius: 50%; color: #fff; background: #c43030; }
+.pick-up { background: #1c9a63; }
+.pick-up svg, .hang-up svg { width: 26px; height: 26px; }
+
+.phone-page { display: grid; justify-content: center; min-height: 100dvh; background: var(--soft); }
+.phone-page .phone { width: min(100vw, 460px); }
+@media (min-width: 700px) {
+  .phone-page { align-items: center; }
+  .phone-page .phone { height: min(860px, calc(100dvh - 40px)); border-radius: 26px; box-shadow: var(--shadow); border: 1px solid var(--line); }
+}

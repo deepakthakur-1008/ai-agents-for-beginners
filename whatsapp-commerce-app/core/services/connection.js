@@ -17,7 +17,7 @@ export const WEBHOOK_FIELDS = [
 const NEEDED = ['whatsapp_business_messaging', 'whatsapp_business_management'];
 
 /** Connects the app to a real WhatsApp number and checks every step, in words anyone can follow. */
-export function connectionService({ db, now, emit, settings, live, templates, alerts, publicUrl, log }) {
+export function connectionService({ db, now, emit, settings, live, templates, campaigns, alerts, publicUrl, log }) {
   const config = () => settings.get('whatsapp');
 
   async function check() {
@@ -38,7 +38,7 @@ export function connectionService({ db, now, emit, settings, live, templates, al
     await step('details', 'Your details are filled in', async () => {
       const missing = [
         [phoneNumberId, 'Phone number ID'],
-        [wabaId, 'WhatsApp Business account ID'],
+        [wabaId, 'Messaging account ID'],
         [accessToken, 'Access token'],
         [appId, 'App ID'],
         [appSecret, 'App secret'],
@@ -84,7 +84,7 @@ export function connectionService({ db, now, emit, settings, live, templates, al
       return { text: `Your two-step PIN is ${pin}. Write it down.` };
     });
 
-    await step('account', 'Your WhatsApp Business account is found', async () => {
+    await step('account', 'Your Messaging account is found', async () => {
       const info = await live.accountInfo();
       if (info.account_review_status === 'REJECTED') return { warning: 'Meta rejected this account in review. Open WhatsApp Manager to see why.' };
       return { text: info.name };
@@ -131,7 +131,10 @@ export function connectionService({ db, now, emit, settings, live, templates, al
       const failed = steps.filter((s) => s.state !== 'done' && s.state !== 'warning');
       if (failed.length) return { steps, live: false };
       templates.resetToDrafts();
+      campaigns.stopAll();
       settings.save('whatsapp', { mode: 'live', connectedAt: now() });
+      // Real customers now get links to the shop, so it cannot stay a practice shop.
+      if (settings.get('store').status === 'practice') settings.save('store', { status: 'open' });
       if (!settings.get('store').phone) settings.save('store', { phone: config().displayPhone });
       await templates.sync().catch((error) => log.warn(error.message));
       alerts.clear('token');
@@ -140,6 +143,7 @@ export function connectionService({ db, now, emit, settings, live, templates, al
     },
 
     backToPractice() {
+      campaigns.stopAll();
       settings.save('whatsapp', { mode: 'demo' });
       db.run("UPDATE templates SET status = 'APPROVED' WHERE starter IS NOT NULL");
       emit('mode.changed', { mode: 'demo' });

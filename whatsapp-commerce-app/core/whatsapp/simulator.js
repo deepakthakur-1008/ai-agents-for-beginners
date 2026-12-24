@@ -214,10 +214,13 @@ export function simulator({ db, now, later, deliver, emit, settings }) {
 
     setGreeting: async () => {},
     setShop: async () => {},
+    canBeCalled: async () => true,
     setCalling: async () => {},
     async call(action, details) {
-      emit('practice.call', { action, ...details });
-      return { calls: [{ id: details.call_id ?? `wacid.PRACTICE${newToken(16)}` }] };
+      const id = details.call_id ?? `wacid.PRACTICE${newToken(16)}`;
+      const contact = details.to && db.get('SELECT id FROM contacts WHERE wa_id = ?', details.to);
+      emit('practice.call', { action, callId: id, contactId: contact?.id ?? null, session: details.session ?? null });
+      return { calls: [{ id }] };
     },
 
     // What the practice phone can do.

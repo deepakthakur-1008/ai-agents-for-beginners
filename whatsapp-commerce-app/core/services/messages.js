@@ -4,6 +4,7 @@ import { buildPayload, checkMessage, filesToUpload, previewText } from '../whats
 import { explainError } from '../whatsapp/errors.js';
 
 const RANK = { sending: 0, accepted: 1, sent: 2, delivered: 3, read: 4 };
+const IN_CHATS = 'FROM messages m JOIN conversations v ON v.id = m.conversation_id JOIN contacts c ON c.id = v.contact_id';
 const UPLOAD_LIFE = 25 * 24 * HOUR; // Meta deletes uploaded files after 30 days.
 
 export function messageService({ db, now, emit, api, contacts, conversations, media, settings, publicUrl, log }) {
@@ -117,6 +118,12 @@ export function messageService({ db, now, emit, api, contacts, conversations, me
     if (db.get('SELECT 1 FROM messages WHERE id = ?', id)) changed(id);
   }
 
+  function mustReach(contact) {
+    if (contacts.canMessage(contact)) return;
+    if (contact.demo) fail('This is a practice customer, so real messages cannot be sent to them.', { code: 'practice_only' });
+    fail('WhatsApp is not connected yet. Until it is, write to this customer from your own WhatsApp.', { code: 'not_connected' });
+  }
+
   /**
    * Sends a message and saves it in the chat. Problems on WhatsApp's side do not throw:
    * the saved message comes back with status "failed" and a reason.
@@ -126,9 +133,7 @@ export function messageService({ db, now, emit, api, contacts, conversations, me
     const contact = contacts.row(contactId);
     const conversation = conversations.ensure(contactId);
     if (contact.blocked) fail('You blocked this person. Unblock them to send a message.', { code: 'blocked' });
-    if (contact.demo && api().mode === 'live') {
-      fail('This is a practice customer, so real messages cannot be sent to them.', { code: 'practice_only' });
-    }
+    mustReach(contact);
     if (message.type !== 'template' && !conversations.isOpen(conversation)) {
       fail('More than 24 hours have passed since this customer last wrote. Send a template instead.', { code: 'window_closed' });
     }
@@ -285,6 +290,7 @@ export function messageService({ db, now, emit, api, contacts, conversations, me
       const message = row(id);
       if (message.status !== 'failed') return view(message);
       const conversation = conversations.row(message.conversation_id);
+      mustReach(contacts.row(conversation.contact_id));
       if (message.type !== 'template' && !conversations.isOpen(conversation)) {
         fail('More than 24 hours have passed since this customer last wrote. Send a template instead.', { code: 'window_closed' });
       }
@@ -300,8 +306,8 @@ export function messageService({ db, now, emit, api, contacts, conversations, me
       if (!message.wamid) fail('This message has not reached WhatsApp yet.');
       const conversation = conversations.row(message.conversation_id);
       const contact = contacts.row(conversation.contact_id);
+      mustReach(contact);
       if (!conversations.isOpen(conversation)) fail('You can react within 24 hours of the customer’s last message.', { code: 'window_closed' });
-      if (contact.demo && api().mode === 'live') fail('This is a practice customer.');
       const reaction = clean(emoji, 16);
       await api().send({
         messaging_product: 'whatsapp',
@@ -375,7 +381,7 @@ export function messageService({ db, now, emit, api, contacts, conversations, me
     },
 
     starred: () =>
-      db.all('SELECT * FROM messages WHERE starred = 1 AND hidden = 0 ORDER BY created_at DESC LIMIT 200').map((m) => ({
+      db.all(`SELECT m.* ${IN_CHATS} WHERE m.starred = 1 AND m.hidden = 0 AND ${conversations.visible()} ORDER BY m.created_at DESC LIMIT 200`).map((m) => ({
         ...view(m),
         contact: contacts.displayName(contacts.row(conversations.row(m.conversation_id).contact_id)),
       })),
@@ -385,7 +391,7 @@ export function messageService({ db, now, emit, api, contacts, conversations, me
       if (text.length < 2) return [];
       return db
         .all(
-          `SELECT * FROM messages WHERE text LIKE ? ESCAPE '\\' AND hidden = 0 AND direction != 'system' ORDER BY created_at DESC LIMIT 40`,
+          `SELECT m.* ${IN_CHATS} WHERE m.text LIKE ? ESCAPE '\\' AND m.hidden = 0 AND m.direction != 'system' AND ${conversations.visible()} ORDER BY m.created_at DESC LIMIT 40`,
           `%${text.replace(/[%_\\]/g, '\\$&')}%`,
         )
         .map((m) => ({ ...view(m), contact: contacts.displayName(contacts.row(conversations.row(m.conversation_id).contact_id)) }));

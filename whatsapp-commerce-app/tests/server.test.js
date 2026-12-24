@@ -124,9 +124,11 @@ test('a backup is a real copy, for the owner only', async () => {
 });
 
 test('products feed, sitemap and chat button', async () => {
+  await call('/api/products', { method: 'POST', body: { name: 'Clay bowl', price: 45000 } });
   const feed = await call('/feed/products.csv', { as: '' });
   assert.match(feed.data, /^id,title,description/);
-  assert.match(feed.data, /"in stock"/);
+  assert.match(feed.data, /"Clay bowl".*"in stock"/);
+  assert.doesNotMatch(feed.data, /vase/, 'sample products are never offered to Meta or Google');
   assert.match((await call('/sitemap.xml', { as: '' })).data, /<loc>http.*\/shop\/p\//);
   assert.match((await call('/widget.js', { as: '' })).data, /Chat with us/);
 });

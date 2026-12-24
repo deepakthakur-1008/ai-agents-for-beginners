@@ -3,24 +3,28 @@ import { join } from 'node:path';
 import { toMajor } from '../core/lib/money.js';
 import { clip } from '../core/lib/util.js';
 
+const readable = (part) => {
+  try {
+    return decodeURIComponent(part);
+  } catch {
+    return part;
+  }
+};
 const escape = (text) => String(text ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
 
 /** Store pages carry their title, picture and price in the page itself, so WhatsApp, Google and others can show a preview. */
 export function createPages(core, distDir) {
-  const cache = new Map();
-  const template = (name) => {
-    if (!cache.has(name)) cache.set(name, readFileSync(join(distDir, `${name}.html`), 'utf8'));
-    return cache.get(name);
-  };
+  const template = (name) => readFileSync(join(distDir, `${name}.html`), 'utf8');
 
   function shopHead(path) {
     const store = core.settings.get('store');
     const base = core.publicUrl();
     const slug = path.match(/^\/shop\/p\/([^/]+)$/)?.[1];
-    const row = slug && core.products.bySlug(decodeURIComponent(slug));
-    const product = row && core.products.view(row);
-    const hidden = /^\/shop\/(order|orders|cart|checkout)/.test(path);
-    const title = product ? `${product.name} | ${store.name}` : store.tagline ? `${store.name} | ${store.tagline}` : store.name;
+    const row = slug && core.products.bySlug(readable(slug));
+    const product = core.products.isForSale(row, core.practising()) ? core.products.view(row) : null;
+    // Search engines should not find a shop that is still practising.
+    const hidden = core.practising() || /^\/shop\/(order|orders|cart|checkout)/.test(path);
+    const title = product ? `${product.name} | ${store.name}` : path === '/shop/privacy' ? `Privacy | ${store.name}` : store.tagline ? `${store.name} | ${store.tagline}` : store.name;
     const description = clip(product?.description || store.about || store.tagline || store.name, 160);
     const image = product?.image ?? core.products.list({ limit: 1 })[0]?.image;
     const tags = [
@@ -75,9 +79,9 @@ export function createPages(core, distDir) {
     /** A chat button for a website the shop already has: one line to paste, no other code needed. */
     widget() {
       const store = core.settings.get('store');
-      const digits = (core.settings.get('whatsapp').displayPhone || store.phone).replace(/\D/g, '');
-      const live = core.api().mode === 'live' && digits;
-      const config = { link: live ? `https://wa.me/${digits}` : `${core.publicUrl()}/phone`, color: store.color, name: store.name };
+      // Without a phone number there is nobody to chat with, so the button opens the shop.
+      const link = new URL(core.chatLink() ?? '/shop', core.publicUrl()).href;
+      const config = { link, color: store.color, name: store.name };
       return `(${widgetCode.toString()})(${JSON.stringify(config).replace(/</g, '\\u003c')});`;
     },
   };

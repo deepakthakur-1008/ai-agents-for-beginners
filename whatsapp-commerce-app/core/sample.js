@@ -121,7 +121,7 @@ export async function loadSample(core) {
     number += 1;
     db.run(
       `INSERT INTO orders (id, number, token, contact_id, status, payment_method, payment_status, items, subtotal, total, currency, address, courier, tracking_number,
-         source, rating, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+         source, rating, demo, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1, ?, ?)`,
       id, number, newToken(24), people[person].id, status, method, paid ? 'paid' : method === 'cod' ? 'cod' : 'pending', JSON.stringify(items), subtotal, subtotal, currency,
       JSON.stringify({ ...address, text: `${address.name}\n${address.line}\n${address.city} ${address.postal}` }),
       ['shipped', 'delivered'].includes(status) ? 'City Express' : null, ['shipped', 'delivered'].includes(status) ? `CE${48210 + number}` : null, source, rating, at, at,
@@ -214,7 +214,7 @@ export async function loadSample(core) {
   ], { unread: 2, pinned: true });
 
   // ---- Marketing
-  if (!carts.coupons.list().some((c) => c.code === 'WELCOME10')) carts.coupons.create({ code: 'WELCOME10', kind: 'percent', value: 10 });
+  if (!carts.coupons.list().some((c) => c.code === 'WELCOME10')) carts.coupons.create({ code: 'WELCOME10', kind: 'percent', value: 10 }, { demo: true });
   const offer = db.get("SELECT * FROM templates WHERE starter = 'offer'");
   if (offer) {
     const id = newId('cmp');
@@ -254,15 +254,14 @@ export async function loadSample(core) {
   emit('mode.changed', {});
 }
 
-/** Removes every practice customer and sample product, and leaves real ones alone. */
+/** Removes practice customers with their chats and orders, and sample products and codes. Real ones stay. */
 export async function clearPractice(core) {
   const { db, media, emit } = core;
   const photos = db.all('SELECT images FROM products WHERE demo = 1').flatMap((p) => parseJson(p.images, []));
   db.tx(() => {
-    db.run('DELETE FROM contacts WHERE demo = 1');
-    db.run('DELETE FROM products WHERE demo = 1');
+    for (const table of ['orders', 'contacts', 'products', 'coupons']) db.run(`DELETE FROM ${table} WHERE demo = 1`);
     db.run('DELETE FROM campaigns WHERE NOT EXISTS (SELECT 1 FROM campaign_recipients r WHERE r.campaign_id = campaigns.id)');
   });
   for (const id of new Set(photos)) await media.remove(id);
-  for (const type of ['conversation.changed', 'products.changed', 'order.changed', 'campaign.changed', 'contact.changed', 'mode.changed']) emit(type, {});
+  emit('mode.changed', {});
 }

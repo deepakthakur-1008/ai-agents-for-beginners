@@ -1,0 +1,438 @@
+import { Check, ChevronDown, LoaderCircle, User, X, type LucideIcon } from 'lucide-react';
+import {
+  cloneElement, useCallback, useEffect, useId, useLayoutEffect, useRef, useState, useSyncExternalStore,
+  type ButtonHTMLAttributes, type FormEvent, type InputHTMLAttributes, type ReactElement, type ReactNode, type SelectHTMLAttributes, type TextareaHTMLAttributes,
+} from 'react';
+import { createPortal } from 'react-dom';
+import './kit.css';
+
+export const cx = (...names: (string | false | null | undefined)[]) => names.filter(Boolean).join(' ');
+
+// ---- Buttons
+
+interface ButtonProps extends ButtonHTMLAttributes<HTMLButtonElement> {
+  kind?: 'primary' | 'plain' | 'quiet' | 'danger' | 'accent';
+  icon?: LucideIcon;
+  busy?: boolean;
+  small?: boolean;
+}
+
+export function Button({ kind = 'plain', icon: Icon, busy, small, className, children, disabled, ...rest }: ButtonProps) {
+  return (
+    <button type="button" {...rest} disabled={disabled || busy} aria-busy={busy || undefined} className={cx('btn', kind, small && 'small', className)}>
+      {busy ? <LoaderCircle className="spin" aria-hidden /> : Icon && <Icon aria-hidden />}
+      {children && <span>{children}</span>}
+    </button>
+  );
+}
+
+interface IconButtonProps extends ButtonHTMLAttributes<HTMLButtonElement> {
+  label: string;
+  icon: LucideIcon;
+  active?: boolean;
+  badge?: number;
+}
+
+export function IconButton({ label, icon: Icon, active, badge, className, ...rest }: IconButtonProps) {
+  return (
+    <button type="button" title={label} {...rest} aria-label={badge ? `${label}, ${badge}` : label} aria-pressed={active} className={cx('icon-btn', active && 'on', className)}>
+      <Icon aria-hidden />
+      {badge ? <b className="badge">{badge > 99 ? '99+' : badge}</b> : null}
+    </button>
+  );
+}
+
+// ---- Short messages at the bottom of the screen
+
+interface Note { id: number; text: string; tone: 'good' | 'bad' }
+let notes: Note[] = [];
+let noteId = 0;
+const noteListeners = new Set<() => void>();
+const setNotes = (next: Note[]) => {
+  notes = next;
+  noteListeners.forEach((tell) => tell());
+};
+
+export function toast(text: string, tone: Note['tone'] = 'good') {
+  const id = ++noteId;
+  setNotes([...notes.filter((n) => n.text !== text).slice(-2), { id, text, tone }]);
+  setTimeout(() => setNotes(notes.filter((n) => n.id !== id)), tone === 'bad' ? 8000 : 3500);
+}
+export const toastError = (error: unknown) => toast(error instanceof Error ? error.message : 'Something went wrong. Please try again.', 'bad');
+
+export function Toasts() {
+  const list = useSyncExternalStore((tell) => (noteListeners.add(tell), () => void noteListeners.delete(tell)), () => notes);
+  const box = useRef<HTMLDivElement>(null);
+  // Opening it again lifts it above any dialog that is open.
+  useLayoutEffect(() => {
+    const element = box.current!;
+    if (element.matches(':popover-open')) element.hidePopover();
+    if (list.length) element.showPopover();
+  }, [list]);
+  return (
+    <div ref={box} popover="manual" className="toasts" role="status" aria-live="polite">
+      {list.map((note) => (
+        <div key={note.id} className={cx('toast', note.tone)}>
+          <span>{note.text}</span>
+          <button type="button" aria-label="Close" onClick={() => setNotes(notes.filter((n) => n.id !== note.id))}>
+            <X aria-hidden />
+          </button>
+        </div>
+      ))}
+    </div>
+  );
+}
+
+/** Runs something that takes a moment: shows it is busy, reports problems, and says when it is done. */
+export function useAction<A extends unknown[]>(work: (...args: A) => Promise<unknown>, done?: string) {
+  const [busy, setBusy] = useState(false);
+  const run = async (...args: A) => {
+    setBusy(true);
+    try {
+      await work(...args);
+      if (done) toast(done);
+      return true;
+    } catch (error) {
+      toastError(error);
+      return false;
+    } finally {
+      setBusy(false);
+    }
+  };
+  return [run, busy] as const;
+}
+
+// ---- Forms
+
+export function Field({ label, hint, optional, children, className }: { label: ReactNode; hint?: ReactNode; optional?: boolean; children: ReactElement<{ id?: string; 'aria-describedby'?: string }>; className?: string }) {
+  const id = useId();
+  return (
+    <div className={cx('field', className)}>
+      <label htmlFor={id}>
+        {label}
+        {optional && <small> (optional)</small>}
+      </label>
+      {cloneElement(children, { id, 'aria-describedby': hint ? `${id}-hint` : undefined })}
+      {hint && <p id={`${id}-hint`} className="hint">{hint}</p>}
+    </div>
+  );
+}
+
+export const Input = ({ className, ...rest }: InputHTMLAttributes<HTMLInputElement>) => <input type="text" autoComplete="off" {...rest} className={cx('input', className)} />;
+
+export function Select({ className, children, ...rest }: SelectHTMLAttributes<HTMLSelectElement>) {
+  return (
+    <span className={cx('select', className)}>
+      <select {...rest}>{children}</select>
+      <ChevronDown aria-hidden />
+    </span>
+  );
+}
+
+interface TextAreaProps extends TextareaHTMLAttributes<HTMLTextAreaElement> { inputRef?: React.RefObject<HTMLTextAreaElement | null>; max?: number }
+
+/** Grows with its text. With `max` it counts down as the limit comes near. */
+export function TextArea({ inputRef, max, className, value, ...rest }: TextAreaProps) {
+  const own = useRef<HTMLTextAreaElement>(null);
+  const box = inputRef ?? own;
+  useLayoutEffect(() => {
+    const element = box.current!;
+    element.style.height = 'auto';
+    element.style.height = `${element.scrollHeight + 2}px`;
+  }, [value, box]);
+  const left = max === undefined ? Infinity : max - [...String(value ?? '')].length;
+  return (
+    <>
+      <textarea rows={1} {...rest} value={value} ref={box} className={cx('input', className)} />
+      {left < 80 && <p className={cx('hint', left < 0 && 'over')}>{left < 0 ? `${-left} too many characters` : `${left} characters left`}</p>}
+    </>
+  );
+}
+
+export function Switch({ checked, onChange, label, hint, disabled }: { checked: boolean; onChange: (value: boolean) => void; label: ReactNode; hint?: ReactNode; disabled?: boolean }) {
+  return (
+    <label className={cx('switch', disabled && 'disabled')}>
+      <span className="switch-text">
+        <span>{label}</span>
+        {hint && <small>{hint}</small>}
+      </span>
+      <input type="checkbox" role="switch" checked={checked} disabled={disabled} onChange={(event) => onChange(event.target.checked)} />
+      <span className="track" aria-hidden />
+    </label>
+  );
+}
+
+export function CheckBox({ checked, onChange, children }: { checked: boolean; onChange: (value: boolean) => void; children: ReactNode }) {
+  return (
+    <label className="check">
+      <input type="checkbox" checked={checked} onChange={(event) => onChange(event.target.checked)} />
+      <span className="box" aria-hidden><Check /></span>
+      <span>{children}</span>
+    </label>
+  );
+}
+
+/** One choice out of a few, shown side by side. */
+export function Segmented<T extends string | number>({ options, value, onChange, label, wrap }: { options: { value: T; label: ReactNode; count?: number }[]; value: T; onChange: (value: T) => void; label: string; wrap?: boolean }) {
+  return (
+    <div className={cx('segmented', wrap && 'wrap')} role="group" aria-label={label}>
+      {options.map((option) => (
+        <button key={option.value} type="button" aria-pressed={option.value === value} onClick={() => onChange(option.value)}>
+          {option.label}
+          {option.count ? <b>{option.count}</b> : null}
+        </button>
+      ))}
+    </div>
+  );
+}
+
+// ---- Dialogs
+
+interface DialogProps {
+  title: ReactNode;
+  onClose: () => void;
+  children: ReactNode;
+  footer?: ReactNode;
+  size?: 'small' | 'wide' | 'side';
+  /** Makes the dialog a form: Enter submits it, and a click outside does not throw away what was typed. */
+  onSubmit?: () => void;
+}
+
+export function Dialog({ title, onClose, children, footer, size, onSubmit }: DialogProps) {
+  const box = useRef<HTMLDialogElement>(null);
+  const id = useId();
+  useEffect(() => {
+    const element = box.current!;
+    const before = document.activeElement as HTMLElement | null;
+    if (!element.open) element.showModal();
+    return () => {
+      element.close();
+      before?.focus?.();
+    };
+  }, []);
+  const submit = (event: FormEvent) => {
+    event.preventDefault();
+    event.stopPropagation();
+    onSubmit?.();
+  };
+  const inside = (
+    <>
+      <header>
+        <h2 id={id}>{title}</h2>
+        <IconButton label="Close" icon={X} onClick={onClose} />
+      </header>
+      <div className="dialog-body">{children}</div>
+      {footer && <footer>{footer}</footer>}
+    </>
+  );
+  return createPortal(
+    <dialog
+      ref={box}
+      aria-labelledby={id}
+      className={cx('dialog', size)}
+      onCancel={(event) => {
+        if (event.target !== box.current) return;
+        event.preventDefault();
+        onClose();
+      }}
+      onMouseDown={(event) => {
+        if (!onSubmit && event.target === box.current) onClose();
+      }}
+    >
+      {onSubmit ? <form onSubmit={submit} noValidate>{inside}</form> : <div className="dialog-inner">{inside}</div>}
+    </dialog>,
+    document.body,
+  );
+}
+
+interface Question { title: string; text?: ReactNode; action: string; danger?: boolean; answer: (yes: boolean) => void }
+let question: Question | null = null;
+const questionListeners = new Set<() => void>();
+const setQuestion = (next: Question | null) => {
+  question = next;
+  questionListeners.forEach((tell) => tell());
+};
+
+/** Asks "are you sure?" and waits for the answer. */
+export const ask = (options: Omit<Question, 'answer'>) => new Promise<boolean>((answer) => setQuestion({ ...options, answer }));
+
+export function Questions() {
+  const open = useSyncExternalStore((tell) => (questionListeners.add(tell), () => void questionListeners.delete(tell)), () => question);
+  if (!open) return null;
+  const reply = (yes: boolean) => {
+    setQuestion(null);
+    open.answer(yes);
+  };
+  return (
+    <Dialog
+      title={open.title}
+      size="small"
+      onClose={() => reply(false)}
+      footer={
+        <>
+          <Button onClick={() => reply(false)}>Cancel</Button>
+          <Button kind={open.danger ? 'danger' : 'primary'} autoFocus onClick={() => reply(true)}>{open.action}</Button>
+        </>
+      }
+    >
+      {open.text && <p>{open.text}</p>}
+    </Dialog>
+  );
+}
+
+// ---- Things that open next to a button
+
+interface PopoverProps {
+  trigger: ReactElement<Record<string, unknown>>;
+  children: (close: () => void) => ReactNode;
+  align?: 'start' | 'end';
+  className?: string;
+}
+
+export function Popover({ trigger, children, align = 'end', className }: PopoverProps) {
+  const id = `p${useId().replace(/\W/g, '')}`;
+  const box = useRef<HTMLDivElement>(null);
+  const [open, setOpen] = useState(false);
+  const place = useCallback(() => {
+    const element = box.current;
+    const anchor = document.querySelector(`[popovertarget="${id}"]`)?.getBoundingClientRect();
+    if (!element || !anchor) return;
+    const { offsetWidth: width, offsetHeight: height } = element;
+    const left = align === 'end' ? anchor.right - width : anchor.left;
+    const below = anchor.bottom + 6;
+    const fits = below + height < innerHeight - 8 || anchor.top < height;
+    element.style.left = `${Math.max(8, Math.min(left, innerWidth - width - 8))}px`;
+    element.style.top = `${Math.max(8, fits ? Math.min(below, innerHeight - height - 8) : anchor.top - height - 6)}px`;
+    element.classList.add('placed');
+  }, [align, id]);
+  useLayoutEffect(() => {
+    if (open) place();
+  });
+  const close = () => box.current?.hidePopover();
+  return (
+    <>
+      {cloneElement(trigger, { popoverTarget: id, 'aria-expanded': open })}
+      <div
+        ref={box}
+        id={id}
+        popover="auto"
+        className={cx('popover', className)}
+        onBeforeToggle={(event) => {
+          if (event.target === box.current) setOpen(event.newState === 'open');
+        }}
+        onToggle={(event) => {
+          if (event.target !== box.current) return;
+          if (event.newState === 'open') {
+            place();
+            box.current?.querySelector<HTMLElement>('[autofocus], input, [role=menuitem]')?.focus();
+          } else box.current?.classList.remove('placed');
+        }}
+      >
+        {open && children(close)}
+      </div>
+    </>
+  );
+}
+
+export interface MenuItem { label: string; icon?: LucideIcon; onSelect: () => void; danger?: boolean; checked?: boolean; hint?: string; disabled?: boolean }
+
+export function MenuList({ items, close }: { items: (MenuItem | false | null | undefined | '-')[]; close: () => void }) {
+  const move = (event: React.KeyboardEvent<HTMLDivElement>) => {
+    if (!['ArrowDown', 'ArrowUp'].includes(event.key)) return;
+    event.preventDefault();
+    const buttons = [...event.currentTarget.querySelectorAll<HTMLElement>('[role=menuitem]:not(:disabled)')];
+    const at = buttons.indexOf(document.activeElement as HTMLElement);
+    buttons[(at + (event.key === 'ArrowDown' ? 1 : -1) + buttons.length) % buttons.length]?.focus();
+  };
+  return (
+    <div role="menu" className="menu" onKeyDown={move}>
+      {items.map((item, index) => {
+        if (!item) return null;
+        if (item === '-') return <hr key={index} />;
+        const Icon = item.icon;
+        return (
+          <button
+            key={item.label}
+            type="button"
+            role="menuitem"
+            disabled={item.disabled}
+            className={cx(item.danger && 'danger')}
+            onClick={() => {
+              close();
+              item.onSelect();
+            }}
+          >
+            {Icon && <Icon aria-hidden />}
+            <span>
+              {item.label}
+              {item.hint && <small>{item.hint}</small>}
+            </span>
+            {item.checked && <Check aria-label="Selected" />}
+          </button>
+        );
+      })}
+    </div>
+  );
+}
+
+export const Menu = ({ trigger, items, align }: { trigger: PopoverProps['trigger']; items: (MenuItem | false | null | undefined | '-')[]; align?: 'start' | 'end' }) => (
+  <Popover trigger={trigger} align={align}>{(close) => <MenuList items={items} close={close} />}</Popover>
+);
+
+// ---- Small pieces
+
+const TINTS = 8;
+export function Avatar({ name, size = 44 }: { name: string; size?: number }) {
+  const initials = /^[+\d@]/.test(name) ? '' : name.split(/\s+/).slice(0, 2).map((part) => [...part][0] ?? '').join('').toUpperCase();
+  const tint = [...name].reduce((sum, char) => sum + char.charCodeAt(0), 0) % TINTS;
+  return (
+    <span className={`avatar tint-${tint}`} style={{ width: size, height: size, fontSize: size * 0.38 }} aria-hidden>
+      {initials || <User />}
+    </span>
+  );
+}
+
+export const Pill = ({ tone = 'neutral', children, icon: Icon }: { tone?: 'neutral' | 'good' | 'warn' | 'bad' | 'info' | 'accent'; children: ReactNode; icon?: LucideIcon }) => (
+  <span className={`pill ${tone}`}>
+    {Icon && <Icon aria-hidden />}
+    {children}
+  </span>
+);
+
+export const LabelTag = ({ name, color }: { name: string; color: string }) => (
+  <span className="label-tag"><i style={{ background: color }} />{name}</span>
+);
+
+export function Empty({ icon: Icon, title, children, action }: { icon: LucideIcon; title: string; children?: ReactNode; action?: ReactNode }) {
+  return (
+    <div className="empty">
+      <span className="empty-icon"><Icon aria-hidden /></span>
+      <h3>{title}</h3>
+      {children && <p>{children}</p>}
+      {action}
+    </div>
+  );
+}
+
+export const Loading = ({ label = 'Loading' }: { label?: string }) => (
+  <div className="loading" role="status"><LoaderCircle className="spin" aria-hidden /><span>{label}</span></div>
+);
+
+export function Problem({ error, retry }: { error: unknown; retry?: () => void }) {
+  return (
+    <div className="empty">
+      <h3>This could not be loaded</h3>
+      <p>{error instanceof Error ? error.message : 'Please try again.'}</p>
+      {retry && <Button onClick={retry}>Try again</Button>}
+    </div>
+  );
+}
+
+export async function copy(text: string, what = 'Copied') {
+  try {
+    await navigator.clipboard.writeText(text);
+    toast(what);
+  } catch {
+    toast('Your browser did not allow copying. Select the text and copy it yourself.', 'bad');
+  }
+}

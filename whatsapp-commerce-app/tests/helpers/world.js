@@ -52,6 +52,8 @@ export async function createWorld({ setup = true, sample = false, country = 'IN'
       return data;
     },
     visitor: (method, path, body) => world.api(method, path, body, null),
+    /** Turns the sample products into the shop's own, which is what editing them one by one does. */
+    ownProducts: () => core.db.run('UPDATE products SET demo = 0'),
     /** The practice customer, with shortcuts for what they can do. */
     customer: null,
     async says(text) {

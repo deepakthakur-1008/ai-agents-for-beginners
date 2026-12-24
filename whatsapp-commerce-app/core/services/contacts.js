@@ -1,9 +1,11 @@
 import { formatPhone, normalizePhone } from '../lib/places.js';
 import { clean, fail, newId, notFound, oneLine } from '../lib/util.js';
 
+// Practice orders of someone who later became a real customer do not count.
+const BOUGHT = "o.contact_id = c.id AND o.demo = c.demo AND o.status != 'cancelled'";
 const LABEL_COLORS = ['#0b6b4f', '#1d5fb8', '#b3541e', '#8a3ffc', '#b3122e', '#5b6b00', '#0f7285', '#6b4f3a'];
 
-export function contactService({ db, now, emit, settings, api }) {
+export function contactService({ db, now, emit, settings, api, practising }) {
   const displayName = (row) =>
     row.name || row.profile_name || (row.username && `@${row.username}`) || formatPhone(row.wa_id) || 'WhatsApp customer';
 
@@ -40,14 +42,28 @@ export function contactService({ db, now, emit, settings, api }) {
   const row = (id) => db.get('SELECT * FROM contacts WHERE id = ?', id) ?? notFound('That customer');
   const changed = (id) => emit('contact.changed', { id });
 
-  function create({ waId = null, bsuid = null, username = null, profileName = null, name = null, source }) {
+  function create({ waId = null, bsuid = null, username = null, profileName = null, name = null, source, practice }) {
     const id = newId('con');
     db.run(
       `INSERT INTO contacts (id, wa_id, bsuid, username, profile_name, name, source, demo, created_at)
        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-      id, waId, bsuid, username, profileName, name, source, settings.get('whatsapp').mode === 'demo', now(),
+      id, waId, bsuid, username, profileName, name, source, practice, now(),
     );
     return row(id);
+  }
+
+  /**
+   * Someone who only took part in practice turns out to be a real customer. Most often this is the owner,
+   * who tried the shop with their own number. Practice chats go, because none of it was ever sent.
+   */
+  function makeReal(contact) {
+    if (!contact.demo || ['practice', 'sample'].includes(contact.source)) return contact;
+    db.tx(() => {
+      db.run('DELETE FROM conversations WHERE contact_id = ?', contact.id);
+      db.run('UPDATE contacts SET demo = 0, bsuid = NULL, username = NULL WHERE id = ?', contact.id);
+    });
+    changed(contact.id);
+    return row(contact.id);
   }
 
   /** Moves everything from one record to another when we learn both are the same person. */
@@ -84,7 +100,9 @@ export function contactService({ db, now, emit, settings, api }) {
 
   /** Finds the person behind a webhook event, adding them if they are new. */
   function resolve({ waId, bsuid, username, profileName }, source = 'whatsapp') {
-    const byPhone = waId ? db.get('SELECT * FROM contacts WHERE wa_id = ?', waId) : null;
+    const practice = api().mode === 'demo';
+    const known = waId ? db.get('SELECT * FROM contacts WHERE wa_id = ?', waId) : null;
+    const byPhone = known && !practice ? makeReal(known) : known;
     const byId = bsuid ? db.get('SELECT * FROM contacts WHERE bsuid = ?', bsuid) : null;
     if (byPhone && byId && byPhone.id !== byId.id) {
       merge(byPhone, byId);
@@ -93,7 +111,7 @@ export function contactService({ db, now, emit, settings, api }) {
     const found = byPhone ?? byId;
     if (!found) {
       if (!waId && !bsuid) fail('This message has no sender.');
-      return create({ waId, bsuid, username, profileName, source });
+      return create({ waId, bsuid, username, profileName, source, practice });
     }
     const next = {
       wa_id: found.wa_id ?? waId ?? null,
@@ -141,15 +159,24 @@ export function contactService({ db, now, emit, settings, api }) {
 
     byPhone: (waId) => db.get('SELECT * FROM contacts WHERE wa_id = ?', waId),
 
+    /**
+     * Practice customers are only reached on the practice phone, real ones only through a connected number.
+     * So nothing said in practice can ever go out, and nobody is told a message was sent when it was not.
+     */
+    canMessage: (contact) => Boolean(contact.demo) === (api().mode === 'demo'),
+
     /** Someone typed their number in the store or was added by hand. */
-    fromPhone(phone, { name, source }) {
+    fromPhone(phone, { name, source, practice = false }) {
       const waId = normalizePhone(phone, settings.get('store').country);
       if (!waId) fail('That phone number does not look right. Include the country code, for example +91 98765 43210.');
-      return db.get('SELECT * FROM contacts WHERE wa_id = ?', waId) ?? create({ waId, name: oneLine(name, 80) || null, source });
+      const known = db.get('SELECT * FROM contacts WHERE wa_id = ?', waId);
+      if (known) return practice ? known : makeReal(known);
+      return create({ waId, name: oneLine(name, 80) || null, source, practice });
     },
 
     list({ q = '', filter = 'all', label = '', limit = 50, offset = 0 } = {}) {
-      const where = ['1 = 1'];
+      // Once the shop is open, practice customers move out of the way.
+      const where = [filter === 'practice' ? 'c.demo = 1' : practising() ? '1 = 1' : 'c.demo = 0'];
       const params = [];
       if (q.trim()) {
         const text = `%${q.trim().replace(/[%_\\]/g, '\\$&')}%`;
@@ -160,7 +187,7 @@ export function contactService({ db, now, emit, settings, api }) {
         params.push(text, text, text, text, ...(digits.length > 2 ? [`%${digits}%`] : []));
       }
       if (filter === 'marketing') where.push('c.marketing_opt_in = 1 AND c.blocked = 0');
-      if (filter === 'buyers') where.push("EXISTS (SELECT 1 FROM orders o WHERE o.contact_id = c.id AND o.status != 'cancelled')");
+      if (filter === 'buyers') where.push(`EXISTS (SELECT 1 FROM orders o WHERE ${BOUGHT})`);
       if (filter === 'stopped') where.push('c.opted_out_at IS NOT NULL');
       if (filter === 'blocked') where.push('c.blocked = 1');
       if (label) {
@@ -171,8 +198,8 @@ export function contactService({ db, now, emit, settings, api }) {
       const total = db.get(`SELECT count(*) AS n ${sql}`, ...params).n;
       const rows = db.all(
         `SELECT c.*,
-           (SELECT count(*) FROM orders o WHERE o.contact_id = c.id AND o.status != 'cancelled') AS orders,
-           (SELECT coalesce(sum(total), 0) FROM orders o WHERE o.contact_id = c.id AND o.status != 'cancelled') AS spent,
+           (SELECT count(*) FROM orders o WHERE ${BOUGHT}) AS orders,
+           (SELECT coalesce(sum(total), 0) FROM orders o WHERE ${BOUGHT}) AS spent,
            (SELECT id FROM conversations v WHERE v.contact_id = c.id) AS conversation,
            (SELECT last_message_at FROM conversations v WHERE v.contact_id = c.id) AS last
          ${sql} ORDER BY coalesce(last, c.created_at) DESC LIMIT ? OFFSET ?`,
@@ -180,16 +207,14 @@ export function contactService({ db, now, emit, settings, api }) {
       );
       return {
         total,
+        practice: practising() ? 0 : db.get('SELECT count(*) AS n FROM contacts WHERE demo = 1').n,
         contacts: rows.map((r) => ({ ...view(r), orders: r.orders, spent: r.spent, conversationId: r.conversation, lastMessageAt: r.last })),
       };
     },
 
     details(id) {
       const contact = row(id);
-      const totals = db.get(
-        "SELECT count(*) AS orders, coalesce(sum(total), 0) AS spent FROM orders WHERE contact_id = ? AND status != 'cancelled'",
-        id,
-      );
+      const totals = db.get(`SELECT count(*) AS orders, coalesce(sum(o.total), 0) AS spent FROM orders o JOIN contacts c ON ${BOUGHT} WHERE c.id = ?`, id);
       return { ...view(contact), ...totals };
     },
 
@@ -286,7 +311,7 @@ export function contactService({ db, now, emit, settings, api }) {
             return;
           }
           const existing = db.get('SELECT * FROM contacts WHERE wa_id = ?', waId);
-          const contact = existing ?? create({ waId, name: oneLine(input.name, 80) || null, source: 'import' });
+          const contact = existing ? makeReal(existing) : create({ waId, name: oneLine(input.name, 80) || null, source: 'import', practice: false });
           result[existing ? 'updated' : 'added']++;
           db.run(
             'UPDATE contacts SET name = coalesce(?, name), email = coalesce(?, email) WHERE id = ?',

@@ -2,7 +2,7 @@ import { formatMoney, readPrice } from '../lib/money.js';
 import { MINUTE } from '../lib/time.js';
 import { clip, fail, newCode, newId, oneLine, parseJson } from '../lib/util.js';
 
-export function cartService({ db, now, emit, settings, products, jobs }) {
+export function cartService({ db, now, emit, settings, contacts, products, jobs, practising }) {
   const money = (amount) => formatMoney(amount, settings.get('store').currency);
 
   // ---- Coupons
@@ -16,12 +16,13 @@ export function cartService({ db, now, emit, settings, products, jobs }) {
     used: c.used,
     expiresAt: c.expires_at,
     active: Boolean(c.active),
+    practice: Boolean(c.demo),
     label: c.kind === 'percent' ? `${c.value}% off` : c.kind === 'amount' ? `${money(c.value)} off` : 'Free delivery',
   });
 
-  function checkCoupon(code, subtotal) {
+  function checkCoupon(code, subtotal, practice) {
     const coupon = db.get('SELECT * FROM coupons WHERE code = ?', oneLine(code, 30));
-    if (!coupon || !coupon.active) return { problem: 'That code is not valid.' };
+    if (!coupon?.active || (coupon.demo && !practice)) return { problem: 'That code is not valid.' };
     if (coupon.expires_at && coupon.expires_at < now()) return { problem: 'That code has expired.' };
     if (coupon.max_uses && coupon.used >= coupon.max_uses) return { problem: 'That code has been used up.' };
     if (subtotal < coupon.min_total) return { problem: `Spend ${money(coupon.min_total)} or more to use this code.` };
@@ -30,7 +31,7 @@ export function cartService({ db, now, emit, settings, products, jobs }) {
 
   const coupons = {
     list: () => db.all('SELECT * FROM coupons ORDER BY created_at DESC').map(couponView),
-    create(input) {
+    create(input, { demo = false } = {}) {
       const code = oneLine(input.code, 20).toUpperCase().replace(/[^A-Z0-9]/g, '') || fail('Enter a code using letters and numbers.');
       if (db.get('SELECT 1 FROM coupons WHERE code = ?', code)) fail('You already have that code.');
       const kind = ['percent', 'amount', 'shipping'].includes(input.kind) ? input.kind : fail('Choose what the code does.');
@@ -38,9 +39,9 @@ export function cartService({ db, now, emit, settings, products, jobs }) {
       if (kind === 'percent' && !(value >= 1 && value <= 100)) fail('Choose between 1 and 100 percent.');
       if (kind === 'amount' && !value) fail('Enter how much to take off.');
       db.run(
-        'INSERT INTO coupons (code, kind, value, min_total, max_uses, expires_at, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)',
+        'INSERT INTO coupons (code, kind, value, min_total, max_uses, expires_at, demo, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)',
         code, kind, value, input.minTotal ? readPrice(input.minTotal, 'The minimum') : 0,
-        input.maxUses ? Math.max(1, Math.round(Number(input.maxUses))) : null, input.expiresAt ? Number(input.expiresAt) : null, now(),
+        input.maxUses ? Math.max(1, Math.round(Number(input.maxUses))) : null, input.expiresAt ? Number(input.expiresAt) : null, demo, now(),
       );
       emit('coupons.changed', {});
       return couponView(db.get('SELECT * FROM coupons WHERE code = ?', code));
@@ -57,14 +58,14 @@ export function cartService({ db, now, emit, settings, products, jobs }) {
 
   // ---- Prices. Always worked out here, never taken from the browser.
 
-  function quote({ items, coupon }) {
+  function quote({ items, coupon, practice = practising() }) {
     const store = settings.get('store');
     const lines = [];
     const problems = [];
     const wanted = new Map();
     for (const item of Array.isArray(items) ? items.slice(0, 50) : []) {
       const product = db.get('SELECT * FROM products WHERE id = ? OR sku = ?', String(item.productId ?? ''), String(item.sku ?? ''));
-      if (!product || !product.active) {
+      if (!products.isForSale(product, practice)) {
         problems.push('Something in your cart is no longer for sale.');
         continue;
       }
@@ -109,7 +110,7 @@ export function cartService({ db, now, emit, settings, products, jobs }) {
     let applied = null;
     let couponProblem = null;
     if (coupon && lines.length) {
-      const result = checkCoupon(coupon, subtotal);
+      const result = checkCoupon(coupon, subtotal, practice);
       if (result.problem) couponProblem = result.problem;
       else {
         applied = couponView(result.coupon);
@@ -156,6 +157,7 @@ export function cartService({ db, now, emit, settings, products, jobs }) {
   // ---- Saved carts
 
   const row = (id) => db.get('SELECT * FROM carts WHERE id = ?', id);
+  const isPractice = (cart) => practising() || Boolean(cart.contact_id && contacts.row(cart.contact_id).demo);
   const view = (cart) => ({
     id: cart.id,
     code: cart.code,
@@ -164,7 +166,7 @@ export function cartService({ db, now, emit, settings, products, jobs }) {
     source: cart.source,
     updatedAt: cart.updated_at,
     remindedAt: cart.reminded_at,
-    ...quote({ items: parseJson(cart.items, []), coupon: cart.coupon }),
+    ...quote({ items: parseJson(cart.items, []), coupon: cart.coupon, practice: isPractice(cart) }),
   });
   const keep = (items) =>
     (Array.isArray(items) ? items : []).slice(0, 50).map((i) => ({
@@ -187,6 +189,7 @@ export function cartService({ db, now, emit, settings, products, jobs }) {
     money,
     row,
     view,
+    isPractice,
 
     byCode: (code) => db.get('SELECT * FROM carts WHERE code = ?', String(code ?? '').toUpperCase()),
     openFor: (contactId) => db.get("SELECT * FROM carts WHERE contact_id = ? AND status = 'open' ORDER BY updated_at DESC LIMIT 1", contactId),

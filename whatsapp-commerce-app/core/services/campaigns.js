@@ -10,10 +10,9 @@ export function campaignService({ db, now, emit, api, settings, contacts, templa
   let running = false;
 
   /** Everyone who may receive this broadcast. Offers only ever go to people who said yes to them. */
-  function audience({ type = 'everyone', labels = [], contacts: chosen = [] }, category) {
-    const where = [category === 'MARKETING' ? 'c.marketing_opt_in = 1' : 'c.updates_opt_in = 1', 'c.blocked = 0'];
-    const params = [];
-    where.push(api().mode === 'demo' ? 'c.demo = 1' : 'c.demo = 0');
+  function audience({ type = 'everyone', labels = [], contacts: chosen = [] }, category, practice = api().mode === 'demo') {
+    const where = [category === 'MARKETING' ? 'c.marketing_opt_in = 1' : 'c.updates_opt_in = 1', 'c.blocked = 0', 'c.demo = ?'];
+    const params = [practice];
     if (type === 'labels') {
       if (!labels.length) return [];
       where.push(`EXISTS (SELECT 1 FROM contact_labels cl WHERE cl.contact_id = c.id AND cl.label_id IN (${labels.map(() => '?').join(',')}))`);
@@ -113,11 +112,13 @@ export function campaignService({ db, now, emit, api, settings, contacts, templa
     /** How many people a broadcast would reach and roughly what it costs. */
     preview({ templateId, audience: who }) {
       const template = templates.row(templateId);
-      const count = audience(who ?? {}, template.category).length;
+      const practice = api().mode === 'demo';
+      const count = audience(who ?? {}, template.category, practice).length;
       const costs = settings.get('costs');
       const rate = costs[template.category.toLowerCase()];
-      const withoutConsent = db.get(`SELECT count(*) AS n FROM contacts WHERE blocked = 0 AND ${template.category === 'MARKETING' ? 'marketing_opt_in' : 'updates_opt_in'} = 0`).n;
-      return { count, withoutConsent, cost: rate === null ? null : rate * count, currency: costs.currency };
+      const withoutConsent = db.get(`SELECT count(*) AS n FROM contacts WHERE blocked = 0 AND demo = ? AND ${template.category === 'MARKETING' ? 'marketing_opt_in' : 'updates_opt_in'} = 0`, practice).n;
+      // In practice mode, also say how many real people it could reach once WhatsApp is connected.
+      return { count, later: practice ? audience(who ?? {}, template.category, false).length : 0, withoutConsent, cost: rate === null ? null : rate * count, currency: costs.currency };
     },
 
     create({ name, templateId, variables = {}, audience: who = {}, scheduledAt = null }, user) {
@@ -201,6 +202,11 @@ export function campaignService({ db, now, emit, api, settings, contacts, templa
          WHERE m.type = 'template' AND m.direction = 'out' AND m.status != 'failed' AND m.created_at > ? AND coalesce(v.last_inbound_at, 0) < ?`,
         now() - DAY, now() - DAY,
       ).n,
+
+    /** Switching between practice and real customers: a broadcast planned for one never goes to the other. */
+    stopAll() {
+      db.run("UPDATE campaigns SET status = 'stopped', finished_at = ? WHERE status IN ('sending', 'scheduled')", now());
+    },
 
     /** After a restart: messages that were half sent are marked, never sent twice. */
     recover() {

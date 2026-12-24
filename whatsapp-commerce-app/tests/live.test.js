@@ -8,6 +8,7 @@ const DETAILS = { phoneNumberId: '111', wabaId: '222', appId: '333', accessToken
 async function liveWorld() {
   const meta = fakeMeta();
   const world = await createWorld({ sample: true, fetch: meta.fetch });
+  world.ownProducts();
   await world.api('POST', '/connection', DETAILS);
   const result = await world.api('POST', '/connection/live');
   assert.equal(result.live, true, JSON.stringify(result.steps));

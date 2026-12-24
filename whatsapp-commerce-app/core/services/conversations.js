@@ -53,6 +53,9 @@ export function conversationService({ db, now, emit, contacts, settings, api, lo
     };
   }
 
+  // With a real number connected, practice chats would only be in the way. They come back in practice mode.
+  const visible = () => (api().mode === 'live' ? 'c.demo = 0' : '1 = 1');
+
   const FILTERS = {
     all: 'v.archived = 0',
     unread: 'v.archived = 0 AND v.unread > 0',
@@ -65,12 +68,13 @@ export function conversationService({ db, now, emit, contacts, settings, api, lo
     row,
     ensure,
     view,
+    visible,
     isOpen,
     windowEnd,
     changed,
 
     list({ filter = 'all', label = '', q = '', limit = 60, offset = 0 }, user) {
-      const where = [FILTERS[filter] ?? FILTERS.all, 'v.last_message_at IS NOT NULL'];
+      const where = [FILTERS[filter] ?? FILTERS.all, 'v.last_message_at IS NOT NULL', visible()];
       const params = filter === 'mine' ? [user.id] : [];
       if (label) {
         where.push('EXISTS (SELECT 1 FROM contact_labels cl WHERE cl.contact_id = v.contact_id AND cl.label_id = ?)');
@@ -94,7 +98,8 @@ export function conversationService({ db, now, emit, contacts, settings, api, lo
     },
 
     counts(user) {
-      const count = (where, ...params) => db.get(`SELECT count(*) AS n FROM conversations v WHERE ${where} AND v.last_message_at IS NOT NULL`, ...params).n;
+      const count = (where, ...params) =>
+        db.get(`SELECT count(*) AS n FROM conversations v JOIN contacts c ON c.id = v.contact_id WHERE ${where} AND v.last_message_at IS NOT NULL AND ${visible()}`, ...params).n;
       return {
         unread: count(`${FILTERS.unread} AND v.muted = 0`),
         waiting: count(FILTERS.waiting),
@@ -133,15 +138,14 @@ export function conversationService({ db, now, emit, contacts, settings, api, lo
         "SELECT wamid FROM messages WHERE conversation_id = ? AND direction = 'in' AND wamid IS NOT NULL ORDER BY created_at DESC LIMIT 1",
         id,
       );
-      const contact = contacts.row(conversation.contact_id);
-      if (!last || (contact.demo && api().mode === 'live')) return;
+      if (!last || !contacts.canMessage(contacts.row(conversation.contact_id))) return;
       await api().markRead(last.wamid).catch((error) => log.warn(`Read receipt not sent: ${error.message}`));
     },
 
     async showTyping(id) {
       const conversation = row(id);
-      const contact = contacts.row(conversation.contact_id);
-      if (!isOpen(conversation) || (contact.demo && api().mode === 'live')) return;
+      // WhatsApp marks the chat as read when it shows "typing", so this follows the same setting.
+      if (!settings.get('inbox').readReceipts || !isOpen(conversation) || !contacts.canMessage(contacts.row(conversation.contact_id))) return;
       const last = db.get(
         "SELECT wamid FROM messages WHERE conversation_id = ? AND direction = 'in' AND wamid IS NOT NULL ORDER BY created_at DESC LIMIT 1",
         id,

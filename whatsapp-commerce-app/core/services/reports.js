@@ -2,15 +2,19 @@ import { DAY, startOfDay, startOfMonth, wallClock } from '../lib/time.js';
 import { parseJson } from '../lib/util.js';
 import { FREE_REPLIES } from './settings.js';
 
-export function reportService({ db, now, settings, campaigns, products }) {
+export function reportService({ db, now, settings, campaigns, products, conversations, practising }) {
   const costs = () => settings.get('costs');
+  /** Rehearsals fill the reports until the shop opens. From then on only real customers count. */
+  const demo = () => (practising() ? 1 : 0);
+  const CHATS = 'JOIN conversations v ON v.id = m.conversation_id JOIN contacts c ON c.id = v.contact_id';
 
   /** What Meta will roughly charge for messages sent since a moment in time. */
   function cost(since) {
     const rates = costs();
     const rows = db.all(
-      `SELECT category, count(*) AS n FROM messages WHERE direction = 'out' AND billable = 1 AND status IN ('delivered', 'read') AND created_at >= ? GROUP BY category`,
-      since,
+      `SELECT m.category, count(*) AS n FROM messages m ${CHATS}
+       WHERE m.direction = 'out' AND m.billable = 1 AND m.status IN ('delivered', 'read') AND m.created_at >= ? AND c.demo = ? GROUP BY m.category`,
+      since, demo(),
     );
     let total = 0;
     let known = Boolean(rates.currency);
@@ -26,8 +30,10 @@ export function reportService({ db, now, settings, campaigns, products }) {
   function repliesThisMonth() {
     const since = startOfMonth(now(), settings.get('store').timezone);
     return db.get(
-      "SELECT count(*) AS n FROM messages WHERE direction = 'out' AND type != 'template' AND wamid IS NOT NULL AND status IN ('delivered', 'read') AND coalesce(sent_by, '') != 'phone' AND created_at >= ?",
-      since,
+      `SELECT count(*) AS n FROM messages m ${CHATS}
+       WHERE m.direction = 'out' AND m.type != 'template' AND m.wamid IS NOT NULL AND m.status IN ('delivered', 'read')
+         AND coalesce(m.sent_by, '') != 'phone' AND m.created_at >= ? AND c.demo = ?`,
+      since, demo(),
     ).n;
   }
 
@@ -36,12 +42,13 @@ export function reportService({ db, now, settings, campaigns, products }) {
     const rows = db.all(
       `SELECT min(o.created_at) - i.created_at AS wait FROM messages i
        JOIN messages o ON o.conversation_id = i.conversation_id AND o.direction = 'out' AND o.sent_by LIKE 'usr%' AND o.created_at > i.created_at
-       WHERE i.direction = 'in' AND i.created_at >= ?
+       JOIN conversations v ON v.id = i.conversation_id JOIN contacts c ON c.id = v.contact_id
+       WHERE i.direction = 'in' AND i.created_at >= ? AND c.demo = ?
          AND NOT EXISTS (SELECT 1 FROM messages p WHERE p.conversation_id = i.conversation_id AND p.direction = 'in' AND p.created_at < i.created_at
            AND NOT EXISTS (SELECT 1 FROM messages q WHERE q.conversation_id = i.conversation_id AND q.direction = 'out' AND q.sent_by LIKE 'usr%'
              AND q.created_at > p.created_at AND q.created_at < i.created_at))
        GROUP BY i.id`,
-      since,
+      since, demo(),
     );
     if (!rows.length) return null;
     const waits = rows.map((r) => r.wait).sort((a, b) => a - b);
@@ -50,8 +57,8 @@ export function reportService({ db, now, settings, campaigns, products }) {
 
   function sales(from, to) {
     return db.get(
-      "SELECT count(*) AS orders, coalesce(sum(total), 0) AS revenue FROM orders WHERE status != 'cancelled' AND created_at >= ? AND created_at < ?",
-      from, to,
+      "SELECT count(*) AS orders, coalesce(sum(total), 0) AS revenue FROM orders WHERE status != 'cancelled' AND created_at >= ? AND created_at < ? AND demo = ?",
+      from, to, demo(),
     );
   }
 
@@ -62,18 +69,19 @@ export function reportService({ db, now, settings, campaigns, products }) {
     home(user) {
       const { timezone, currency } = settings.get('store');
       const today = startOfDay(now(), timezone);
-      const count = (sql, ...params) => db.get(sql, ...params).n;
+      const chats = conversations.counts(user);
+      const orders = (status) => db.get('SELECT count(*) AS n FROM orders WHERE status = ? AND demo = ?', status, demo()).n;
       return {
         currency,
         today: sales(today, now() + 1),
         yesterday: sales(startOfDay(now(), timezone, 1), today),
-        unread: count('SELECT count(*) AS n FROM conversations WHERE unread > 0 AND archived = 0'),
-        waiting: count('SELECT count(*) AS n FROM conversations WHERE needs_human = 1 AND archived = 0'),
-        mine: count('SELECT count(*) AS n FROM conversations WHERE assigned_to = ? AND archived = 0', user.id),
-        toPack: count("SELECT count(*) AS n FROM orders WHERE status = 'confirmed'"),
-        toShip: count("SELECT count(*) AS n FROM orders WHERE status = 'packed'"),
-        unpaid: count("SELECT count(*) AS n FROM orders WHERE status = 'new'"),
-        lowStock: products.list({ all: false }).filter((p) => p.stock !== null && p.stock <= 3).map(({ id, name, stock }) => ({ id, name, stock })),
+        unread: chats.unread,
+        waiting: chats.waiting,
+        mine: chats.mine,
+        toPack: orders('confirmed'),
+        toShip: orders('packed'),
+        unpaid: orders('new'),
+        lowStock: products.list().filter((p) => p.stock !== null && p.stock <= 3).map(({ id, name, stock }) => ({ id, name, stock })),
         replies: { used: repliesThisMonth(), free: FREE_REPLIES },
         cost: cost(startOfMonth(now(), timezone)),
       };
@@ -92,7 +100,7 @@ export function reportService({ db, now, settings, campaigns, products }) {
       const dayOf = (at) => daily.get(wallClock(at, timezone).date);
       const items = new Map();
       const sources = new Map();
-      for (const order of db.all("SELECT * FROM orders WHERE status != 'cancelled' AND created_at >= ?", from)) {
+      for (const order of db.all("SELECT * FROM orders WHERE status != 'cancelled' AND created_at >= ? AND demo = ?", from, demo())) {
         const day = dayOf(order.created_at);
         if (day) {
           day.revenue += order.total;
@@ -109,19 +117,19 @@ export function reportService({ db, now, settings, campaigns, products }) {
           items.set(line.productId, item);
         }
       }
-      for (const { at, direction } of db.all("SELECT created_at AS at, direction FROM messages WHERE direction IN ('in', 'out') AND created_at >= ?", from)) {
+      for (const { at, direction } of db.all(`SELECT m.created_at AS at, m.direction FROM messages m ${CHATS} WHERE m.direction IN ('in', 'out') AND m.created_at >= ? AND c.demo = ?`, from, demo())) {
         const day = dayOf(at);
         if (day) day[direction === 'in' ? 'received' : 'sent'] += 1;
       }
       const carts = db.get(
-        "SELECT count(*) AS reminded, sum(status = 'ordered') AS recovered FROM carts WHERE reminded_at IS NOT NULL AND reminded_at >= ?",
-        from,
+        "SELECT count(*) AS reminded, sum(k.status = 'ordered') AS recovered FROM carts k JOIN contacts c ON c.id = k.contact_id WHERE k.reminded_at >= ? AND c.demo = ?",
+        from, demo(),
       );
       const recovered = db.get(
-        "SELECT coalesce(sum(o.total), 0) AS n FROM carts c JOIN orders o ON o.id = c.order_id WHERE c.reminded_at >= ? AND o.created_at > c.reminded_at AND o.status != 'cancelled'",
-        from,
+        "SELECT coalesce(sum(o.total), 0) AS n FROM carts c JOIN orders o ON o.id = c.order_id WHERE c.reminded_at >= ? AND o.created_at > c.reminded_at AND o.status != 'cancelled' AND o.demo = ?",
+        from, demo(),
       ).n;
-      const ratings = db.get('SELECT count(rating) AS count, avg(rating) AS average FROM orders WHERE rating IS NOT NULL AND created_at >= ?', from);
+      const ratings = db.get('SELECT count(rating) AS count, avg(rating) AS average FROM orders WHERE rating IS NOT NULL AND created_at >= ? AND demo = ?', from, demo());
       return {
         currency,
         days: length,
@@ -130,7 +138,7 @@ export function reportService({ db, now, settings, campaigns, products }) {
         daily: [...daily.values()],
         products: [...items.values()].sort((a, b) => b.revenue - a.revenue).slice(0, 8),
         sources: [...sources.values()].sort((a, b) => b.revenue - a.revenue),
-        chats: db.get("SELECT count(DISTINCT conversation_id) AS n FROM messages WHERE direction = 'in' AND created_at >= ?", from).n,
+        chats: db.get(`SELECT count(DISTINCT m.conversation_id) AS n FROM messages m ${CHATS} WHERE m.direction = 'in' AND m.created_at >= ? AND c.demo = ?`, from, demo()).n,
         replyTime: replyTime(from),
         carts: { reminded: carts.reminded, recovered: carts.recovered ?? 0, revenue: recovered },
         ratings: { count: ratings.count, average: ratings.average },

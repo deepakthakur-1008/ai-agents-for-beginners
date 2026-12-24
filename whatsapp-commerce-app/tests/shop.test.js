@@ -112,10 +112,12 @@ test('Razorpay and Stripe: links are created and only signed notifications count
     return new Response(JSON.stringify(answer), { status: 200 });
   };
   const world = await createWorld({ sample: true, fetch });
+  world.ownProducts();
   await world.api('PATCH', '/settings/payments', {
-    razorpay: { enabled: true, keyId: 'rzp_test', keySecret: 'secret', webhookSecret: 'whrz' },
-    stripe: { enabled: true, secretKey: 'sk_test', webhookSecret: 'whst' },
+    razorpay: { enabled: true, keyId: 'rzp_live_1', keySecret: 'secret', webhookSecret: 'whrz' },
+    stripe: { enabled: true, secretKey: 'sk_live_1', webhookSecret: 'whst' },
   });
+  await world.api('POST', '/shop/status', { status: 'open' });
   const { payments, orders } = world.core;
   assert.deepEqual(payments.methods().map((m) => m.id), ['razorpay', 'stripe', 'cod']);
   const candle = await find(world, 'candle');
@@ -202,4 +204,18 @@ test('clearing practice data keeps the shop’s own products', async () => {
   assert.deepEqual((await world.api('GET', '/products')).map((p) => p.name), ['My own bowl']);
   assert.equal((await world.api('GET', '/orders')).total, 0);
   assert.equal((await world.api('GET', '/contacts')).total, 0);
+});
+
+test('changing the currency keeps the numbers on the price tags', async () => {
+  const world = await createWorld();
+  const product = await world.api('POST', '/products', { name: 'Tea', price: 25000, compareAt: 30000 });
+  await world.api('POST', '/coupons', { code: 'TENOFF', kind: 'amount', value: 1000, minTotal: 5000 });
+  await world.api('PATCH', '/settings/store', { shippingFee: 5000 });
+  await world.api('PATCH', '/settings/store', { currency: 'KWD' }); // three decimals instead of two
+  assert.equal((await world.api('GET', `/products/${product.id}`)).price, 250000);
+  assert.equal((await world.api('GET', '/coupons'))[0].value, 10000);
+  assert.equal((await world.api('GET', '/settings')).store.shippingFee, 50000);
+  await world.api('PATCH', '/settings/store', { currency: 'UGX' }); // no decimals
+  const { price, compareAt } = await world.api('GET', `/products/${product.id}`);
+  assert.deepEqual([price, compareAt], [250, 300]);
 });

@@ -78,7 +78,7 @@ const MIGRATIONS = [
   CREATE TABLE coupons (
     code TEXT PRIMARY KEY COLLATE NOCASE, kind TEXT NOT NULL, value INTEGER NOT NULL DEFAULT 0,
     min_total INTEGER NOT NULL DEFAULT 0, max_uses INTEGER, used INTEGER NOT NULL DEFAULT 0,
-    expires_at INTEGER, active INTEGER NOT NULL DEFAULT 1, created_at INTEGER NOT NULL
+    expires_at INTEGER, active INTEGER NOT NULL DEFAULT 1, demo INTEGER NOT NULL DEFAULT 0, created_at INTEGER NOT NULL
   );
   CREATE TABLE carts (
     id TEXT PRIMARY KEY, code TEXT NOT NULL UNIQUE, contact_id TEXT REFERENCES contacts(id) ON DELETE CASCADE,
@@ -93,7 +93,7 @@ const MIGRATIONS = [
     discount INTEGER NOT NULL DEFAULT 0, coupon TEXT, shipping INTEGER NOT NULL DEFAULT 0,
     tax INTEGER NOT NULL DEFAULT 0, total INTEGER NOT NULL, currency TEXT NOT NULL,
     address TEXT, note TEXT, courier TEXT, tracking_number TEXT, tracking_url TEXT,
-    source TEXT NOT NULL, rating INTEGER, created_at INTEGER NOT NULL, updated_at INTEGER NOT NULL
+    source TEXT NOT NULL, rating INTEGER, demo INTEGER NOT NULL DEFAULT 0, created_at INTEGER NOT NULL, updated_at INTEGER NOT NULL
   );
   CREATE INDEX orders_recent ON orders(created_at DESC);
   CREATE INDEX orders_contact ON orders(contact_id);

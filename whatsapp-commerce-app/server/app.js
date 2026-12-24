@@ -24,7 +24,7 @@ const cookieOf = (request) => request.headers.cookie?.match(/(?:^|;\s*)session=(
 const isLocal = (request) =>
   !request.headers['x-forwarded-for'] && /^(::1|::ffff:127\.\d+\.\d+\.\d+|127\.\d+\.\d+\.\d+)$/.test(request.socket.remoteAddress ?? '');
 
-export function createApp({ core, address, files, distDir, trustProxy = false, dev = null }) {
+export function createApp({ core, address, files, distDir, trustProxy = false }) {
   const app = express();
   const pages = createPages(core, distDir);
   app.disable('x-powered-by');
@@ -193,8 +193,7 @@ export function createApp({ core, address, files, distDir, trustProxy = false, d
 
   // ---- Pages
 
-  if (dev) app.use(dev);
-  else app.use('/assets', express.static(join(distDir, 'assets'), { immutable: true, maxAge: '1y' }));
+  app.use('/assets', express.static(join(distDir, 'assets'), { immutable: true, maxAge: '1y' }));
   app.use(express.static(distDir, { index: false, maxAge: '1h', extensions: [] }));
 
   const page = (response, html, status = 200) => response.status(status).set({ 'Content-Security-Policy': PAGE_POLICY, 'Cache-Control': 'no-cache' }).type('html').send(html);

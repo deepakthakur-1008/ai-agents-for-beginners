@@ -2,6 +2,7 @@
  * The whole app, without a web server: give it a database, a place for files, and a way to reach the
  * internet, and it handles requests, webhooks and scheduled work.
  */
+import { normalizePhone } from './lib/places.js';
 import { createBus, createLanes } from './lib/tasks.js';
 import { HOUR } from './lib/time.js';
 import { AppError } from './lib/util.js';
@@ -62,7 +63,25 @@ export function createCore({
   core.settings = settingsService(core);
   const practice = simulator({ ...core, deliver: webhook, later: (work, ms) => later(() => safely(work), ms) });
   const live = cloudApi({ fetch, config: () => core.settings.get('whatsapp') });
-  Object.assign(core, { practice, live, api: () => (core.settings.get('whatsapp').mode === 'live' ? live : practice) });
+  Object.assign(core, {
+    practice,
+    live,
+    api: () => (core.settings.get('whatsapp').mode === 'live' ? live : practice),
+    /**
+     * Until the owner opens the shop, everything in it is a rehearsal. The shop can open with or without
+     * WhatsApp: chats stay on the practice phone until a number is connected, but orders are real.
+     */
+    practising: () => core.settings.get('store').status === 'practice',
+    /** Where "chat with us" leads: the practice phone, or WhatsApp with the shop's own number. */
+    chatLink(text = '') {
+      const { mode, displayPhone } = core.settings.get('whatsapp');
+      const { phone, country } = core.settings.get('store');
+      const query = text ? `?text=${encodeURIComponent(text)}` : '';
+      if (core.practising()) return `/phone${query}`;
+      const digits = (mode === 'live' && displayPhone.replace(/\D/g, '')) || normalizePhone(phone, country);
+      return digits ? `https://wa.me/${digits}${query}` : null;
+    },
+  });
 
   const add = (name, service) => {
     core[name] = service(core);

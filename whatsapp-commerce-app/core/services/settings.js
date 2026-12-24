@@ -1,5 +1,5 @@
-import { COUNTRIES, country } from '../lib/places.js';
-import { isCurrency } from '../lib/money.js';
+import { COUNTRIES, country, normalizePhone } from '../lib/places.js';
+import { currencyDigits, isCurrency } from '../lib/money.js';
 import { WEEKDAYS, isTimezone } from '../lib/time.js';
 import { clean, fail, oneLine, parseJson } from '../lib/util.js';
 
@@ -8,6 +8,7 @@ const weekday = { open: '09:00', close: '18:00' };
 const DEFAULTS = {
   store: {
     ready: false,
+    status: 'practice', // then 'open', or 'paused' while the shop takes a break
     name: 'My shop',
     tagline: '',
     about: '',
@@ -148,6 +149,9 @@ export function settingsService({ db, secrets, emit }) {
   const validators = {
     store(input) {
       const next = { ...input };
+      // These two change when the owner finishes setting up and opens the shop, not by typing.
+      delete next.ready;
+      delete next.status;
       if ('name' in next) {
         next.name = oneLine(next.name, 60);
         if (!next.name) fail('Give your shop a name.');
@@ -156,6 +160,7 @@ export function settingsService({ db, secrets, emit }) {
         if (key in next) next[key] = oneLine(next[key], 160);
       }
       for (const key of ['about', 'address', 'returns']) if (key in next) next[key] = clean(next[key], 1000);
+      if (next.phone && !normalizePhone(next.phone, next.country ?? get('store').country)) fail('That phone number does not look right. Include the country code, for example +91 98765 43210.');
       if ('country' in next && !country(next.country)) fail('Choose a country from the list.');
       if ('currency' in next && !isCurrency(next.currency)) fail('That currency is not recognised.');
       if ('timezone' in next && !isTimezone(next.timezone)) fail('That time zone is not recognised.');
@@ -228,6 +233,18 @@ export function settingsService({ db, secrets, emit }) {
     return next;
   }
 
+  /** Amounts are kept in the smallest unit, and that is a hundredth in some currencies, a thousandth or a whole one in others. */
+  function convertAmounts(from, to) {
+    const factor = 10 ** (currencyDigits(to) - currencyDigits(from));
+    if (factor === 1) return;
+    db.run('UPDATE products SET price = round(price * ?), compare_at = round(compare_at * ?)', factor, factor);
+    db.run("UPDATE coupons SET min_total = round(min_total * ?), value = CASE kind WHEN 'amount' THEN round(value * ?) ELSE value END", factor, factor);
+    const { shippingFee, freeShippingOver } = get('store');
+    save('store', { shippingFee: Math.round(shippingFee * factor), freeShippingOver: freeShippingOver && Math.round(freeShippingOver * factor) });
+    emit('products.changed', {});
+    emit('coupons.changed', {});
+  }
+
   return {
     get,
     save,
@@ -236,7 +253,10 @@ export function settingsService({ db, secrets, emit }) {
     update(section, input) {
       const check = validators[section];
       if (!check || !isObject(input)) fail('Unknown setting.');
-      save(section, check(structuredClone(input)));
+      const next = check(structuredClone(input));
+      const before = section === 'store' && get('store').currency;
+      save(section, next);
+      if (before && next.currency && next.currency !== before) convertAmounts(before, next.currency);
       return visible(section);
     },
     /** First-run choices based on the country. */

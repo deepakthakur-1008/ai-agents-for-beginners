@@ -1,7 +1,8 @@
 import { readPrice, toMajor } from '../lib/money.js';
 import { clean, fail, newId, notFound, oneLine, parseJson, slugify } from '../lib/util.js';
 
-export function productService({ db, now, emit, settings, publicUrl }) {
+/** Sample products are there to practise with. Real customers never see or buy them. */
+export function productService({ db, now, emit, settings, publicUrl, practising }) {
   const row = (id) => db.get('SELECT * FROM products WHERE id = ?', id) ?? notFound('That product');
   const changed = () => emit('products.changed', {});
 
@@ -66,11 +67,12 @@ export function productService({ db, now, emit, settings, publicUrl }) {
   return {
     row,
     view,
+    isForSale: (product, practice) => Boolean(product?.active && (practice || !product.demo)),
     bySku: (sku) => db.get('SELECT * FROM products WHERE sku = ?', sku),
-    bySlug: (slug) => db.get('SELECT * FROM products WHERE slug = ? AND active = 1', slug),
+    bySlug: (slug) => db.get('SELECT * FROM products WHERE slug = ?', slug),
 
-    list({ q = '', category = '', all = false, limit = 500 } = {}) {
-      const where = [all ? '1 = 1' : 'active = 1'];
+    list({ q = '', category = '', all = false, limit = 500, practice = practising() } = {}) {
+      const where = [all ? '1 = 1' : 'active = 1', all || practice ? '1 = 1' : 'demo = 0'];
       const params = [];
       if (q.trim()) {
         const text = `%${q.trim().replace(/[%_\\]/g, '\\$&')}%`;
@@ -86,9 +88,9 @@ export function productService({ db, now, emit, settings, publicUrl }) {
         .map(view);
     },
 
-    categories: () =>
+    categories: ({ practice = practising() } = {}) =>
       db.all(
-        "SELECT category AS name, count(*) AS count FROM products WHERE active = 1 AND category IS NOT NULL GROUP BY category ORDER BY min(sort), category",
+        `SELECT category AS name, count(*) AS count FROM products WHERE active = 1 AND category IS NOT NULL ${practice ? '' : 'AND demo = 0'} GROUP BY category ORDER BY min(sort), category`,
       ),
 
     create(input, { demo = false, sort = 0 } = {}) {
@@ -112,8 +114,10 @@ export function productService({ db, now, emit, settings, publicUrl }) {
       if (p.sku !== current.sku && db.get('SELECT 1 FROM products WHERE sku = ? AND id != ?', p.sku, id)) fail('Another product already uses that code.');
       db.run(
         `UPDATE products SET sku = ?, name = ?, description = ?, price = ?, compare_at = ?, stock = ?, category = ?, options = ?, image = ?,
-           images = ?, active = ?, updated_at = ? WHERE id = ?`,
-        p.sku, p.name, p.description, p.price, p.compareAt, p.stock, p.category, p.options, p.image, p.images, p.active, now(), id,
+           images = ?, active = ?, demo = ?, updated_at = ? WHERE id = ?`,
+        p.sku, p.name, p.description, p.price, p.compareAt, p.stock, p.category, p.options, p.image, p.images, p.active,
+        // Someone who edits a sample product is making it their own.
+        'name' in input ? 0 : current.demo, now(), id,
       );
       changed();
       return view(row(id));
@@ -131,7 +135,7 @@ export function productService({ db, now, emit, settings, publicUrl }) {
       const base = publicUrl();
       const cell = (value) => `"${String(value ?? '').replace(/"/g, '""')}"`;
       const header = 'id,title,description,availability,condition,price,sale_price,link,image_link,brand,product_type';
-      const lines = this.list().map((p) =>
+      const lines = this.list({ practice: false }).map((p) =>
         [
           p.sku,
           p.name,

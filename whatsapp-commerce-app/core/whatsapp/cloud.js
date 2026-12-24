@@ -192,6 +192,7 @@ export function cloudApi({ fetch, config, timeout = 20_000 }) {
 
     call: (action, details) =>
       request('POST', `${number()}/calls`, { json: { messaging_product: 'whatsapp', action, ...details } }),
+    canBeCalled: async () => (await request('GET', `${number()}/settings`)).calling?.status?.toUpperCase() === 'ENABLED',
     setCalling: (enabled) =>
       request('POST', `${number()}/settings`, { json: { calling: { status: enabled ? 'ENABLED' : 'DISABLED' } } }),
   };
