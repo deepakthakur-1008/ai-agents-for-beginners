@@ -173,7 +173,7 @@ test('a receipt that arrives before the message is saved is not lost', async () 
   const send = practice.send;
   practice.send = async (payload) => {
     const sent = await send(payload);
-    messages.applyStatus({ wamid: sent.wamid, status: 'delivered', at: world.now() });
+    messages.applyStatus({ kind: 'status', wamid: sent.wamid, status: 'delivered', at: world.now() });
     return sent;
   };
   const message = await world.api('POST', `/conversations/${conversationId}/messages`, { message: { type: 'text', text: 'Quick one' } });
@@ -184,13 +184,17 @@ test('two records for one person are joined when WhatsApp shows they are the sam
   const { core, api } = await createWorld();
   const byPhone = core.contacts.fromPhone('+447700900555', { name: 'Ravi', source: 'website' });
   const byId = core.contacts.resolve({ waId: null, bsuid: 'GB.999', username: 'ravi', profileName: 'Ravi K' });
-  core.messages.seed({ conversation: core.conversations.ensure(byId.id), direction: 'in', message: { type: 'text', text: 'Hello' }, at: core.now() });
+  const write = (contact, text, at) => core.messages.seed({ conversation: core.conversations.ensure(contact.id), direction: 'in', message: { type: 'text', text }, at });
+  write(byPhone, 'Hi there', core.now() - 3000);
+  write(byId, 'Hello', core.now() - 2000);
+  await api('DELETE', `/messages/${write(byId, 'Sorry, wrong shop', core.now() - 1000)}`);
   const joined = core.contacts.resolve({ waId: '447700900555', bsuid: 'GB.999', username: 'ravi', profileName: 'Ravi K' });
   assert.equal(joined.id, byPhone.id);
   assert.equal(joined.username, 'ravi');
   const { contacts } = await api('GET', '/contacts?q=ravi');
   assert.equal(contacts.length, 1);
-  assert.equal(core.messages.list(contacts[0].conversationId).messages.length, 1);
+  assert.deepEqual(core.messages.list(contacts[0].conversationId).messages.map((m) => m.content.text), ['Hi there', 'Hello']);
+  assert.equal((await api('GET', '/conversations')).conversations.find((c) => c.contact.id === byPhone.id).last.text, 'Hello', 'not the one that was deleted');
 });
 
 test('two robots cannot keep each other talking', async () => {

@@ -130,8 +130,7 @@ export function messageService({ db, now, emit, api, contacts, conversations, me
         db.run("UPDATE messages SET wamid = ?, status = 'accepted', error = NULL, sent_at = ? WHERE id = ?", sent.wamid, now(), id);
         if (sent.bsuid && !contact.bsuid) db.run('UPDATE OR IGNORE contacts SET bsuid = ? WHERE id = ?', sent.bsuid, contact.id);
       });
-      for (const early of db.all('SELECT event FROM early_statuses WHERE wamid = ?', sent.wamid)) applyStatus(parseJson(early.event));
-      db.run('DELETE FROM early_statuses WHERE wamid = ?', sent.wamid);
+      catchUp(sent.wamid);
     } catch (error) {
       if (!error.status) log.error(error);
       const detail = error.detail ?? { message: error.status ? error.message : 'Something went wrong while this was being sent.', fix: '' };
@@ -171,12 +170,52 @@ export function messageService({ db, now, emit, api, contacts, conversations, me
     return view(row(id));
   }
 
+  /** WhatsApp promises no order, so news about a message may be here first. Then it waits for that message, for a day at most. */
+  function keepNews(wamid, event) {
+    db.run('INSERT INTO early_news (wamid, event, received_at) VALUES (?, ?, ?)', wamid, JSON.stringify(event), now());
+  }
+  function catchUp(wamid) {
+    const early = db.all('SELECT event FROM early_news WHERE wamid = ? ORDER BY rowid', wamid).map((news) => parseJson(news.event));
+    if (!early.length) return;
+    db.run('DELETE FROM early_news WHERE wamid = ?', wamid);
+    for (const event of early) ({ status: applyStatus, reaction: react, edit, revoke })[event.kind](event);
+  }
+
+  function react(event) {
+    if (!event.target) return;
+    const target = byWamid(event.target);
+    if (!target) return void keepNews(event.target, event);
+    db.run('UPDATE messages SET customer_reaction = ? WHERE id = ?', event.emoji || null, target.id);
+    changed(target.id);
+  }
+
+  function edit(event) {
+    if (!event.target || !event.content) return;
+    const target = byWamid(event.target);
+    if (!target) return void keepNews(event.target, event);
+    if (target.revoked || target.hidden) return;
+    const { type, ...content } = event.content;
+    db.run(
+      'UPDATE messages SET type = ?, content = ?, text = ?, edited = 1 WHERE id = ?',
+      type, JSON.stringify(content), clean(previewText(event.content), 5000), target.id,
+    );
+    changed(target.id);
+    conversations.changed(target.conversation_id);
+  }
+
+  function revoke(event) {
+    if (!event.target) return;
+    const target = byWamid(event.target);
+    if (!target) return void keepNews(event.target, event);
+    db.run('UPDATE messages SET revoked = 1 WHERE id = ?', target.id);
+    empty(target);
+    changed(target.id);
+    conversations.changed(target.conversation_id);
+  }
+
   function applyStatus(event) {
     const message = byWamid(event.wamid);
-    if (!message) {
-      db.run('INSERT INTO early_statuses (wamid, event, received_at) VALUES (?, ?, ?)', event.wamid, JSON.stringify(event), now());
-      return;
-    }
+    if (!message) return void keepNews(event.wamid, event);
     if (event.pricing) {
       db.run(
         'UPDATE messages SET category = ?, billable = ? WHERE id = ?',
@@ -245,7 +284,10 @@ export function messageService({ db, now, emit, api, contacts, conversations, me
              referral = coalesce(?, referral), free_until = CASE WHEN ? THEN ? ELSE free_until END WHERE id = ?`,
           at, event.referral && JSON.stringify(event.referral), Boolean(event.referral), at + 72 * HOUR, conversation.id,
         );
+        catchUp(event.wamid);
         const message = announce(id);
+        // Taken back before it got here, so there is nothing to answer.
+        if (message.deleted) return null;
         return { message, contact, conversation: conversations.row(conversation.id), first };
       });
     },
@@ -277,33 +319,9 @@ export function messageService({ db, now, emit, api, contacts, conversations, me
       else if (found.media) await media.removeUnused([found.media]);
     },
 
-    react(event) {
-      const target = byWamid(event.target);
-      if (!target) return;
-      db.run('UPDATE messages SET customer_reaction = ? WHERE id = ?', event.emoji || null, target.id);
-      changed(target.id);
-    },
-
-    edit(event) {
-      const target = event.target && byWamid(event.target);
-      if (!target || target.revoked || target.hidden || !event.content) return;
-      const { type, ...content } = event.content;
-      db.run(
-        'UPDATE messages SET type = ?, content = ?, text = ?, edited = 1 WHERE id = ?',
-        type, JSON.stringify(content), clean(previewText(event.content), 5000), target.id,
-      );
-      changed(target.id);
-      conversations.changed(target.conversation_id);
-    },
-
-    revoke(event) {
-      const target = event.target && byWamid(event.target);
-      if (!target) return;
-      db.run('UPDATE messages SET revoked = 1 WHERE id = ?', target.id);
-      empty(target);
-      changed(target.id);
-      conversations.changed(target.conversation_id);
-    },
+    react,
+    edit,
+    revoke,
 
     list(conversationId, { before, limit } = {}) {
       conversations.row(conversationId);

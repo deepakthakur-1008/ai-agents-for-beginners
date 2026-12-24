@@ -223,7 +223,7 @@ export function createCore({
     if (now() - lastCleanup > HOUR) {
       lastCleanup = now();
       await core.calls.forgetOld().catch((error) => log.error(error));
-      db.run('DELETE FROM early_statuses WHERE received_at < ?', now() - HOUR);
+      db.run('DELETE FROM early_news WHERE received_at < ?', now() - DAY);
       db.run('DELETE FROM sessions WHERE expires_at < ?', now());
       db.run('DELETE FROM otps WHERE expires_at < ?', now() - HOUR);
       // Carts of people who never wrote to the shop.

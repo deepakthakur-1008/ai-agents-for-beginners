@@ -215,6 +215,27 @@ test('what a customer writes right after our answer comes below it', async () =>
   assert.deepEqual(world.problems, []);
 });
 
+test('news about a message may arrive before the message', async () => {
+  const { meta, world } = await liveWorld();
+  const send = (message) => world.core.webhook(meta.incoming(message));
+  const written = (id, body) => send({ id, type: 'text', text: { body } });
+  send({ type: 'revoke', revoke: { original_message_id: 'wamid.gone' } });
+  send({ type: 'edit', edit: { original_message_id: 'wamid.typo', message: { type: 'text', text: { body: 'Two mugs please' } } } });
+  send({ type: 'reaction', reaction: { message_id: 'wamid.typo', emoji: '👍' } });
+  await world.pass();
+  const before = meta.sent().length;
+  written('wamid.gone', 'My password is 1234');
+  await world.pass();
+  assert.equal(meta.sent().length, before, 'nobody answers what was taken back');
+  assert.equal(world.last(from(world)).deleted, true);
+  assert.doesNotMatch(JSON.stringify(world.core.db.all('SELECT * FROM messages')), /1234/);
+  written('wamid.typo', 'Tow mugs please');
+  const message = world.last(from(world));
+  assert.deepEqual([message.content.text, message.edited, message.reactions.customer], ['Two mugs please', true, '👍']);
+  await world.pass();
+  assert.deepEqual(world.problems, []);
+});
+
 test('one odd event does not hold up the others', async () => {
   const { meta, world } = await liveWorld();
   const payload = meta.incoming({ type: 'text', text: { body: 'Hello' }, timestamp: 'soon' });

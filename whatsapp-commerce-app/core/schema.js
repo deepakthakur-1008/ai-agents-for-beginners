@@ -79,7 +79,9 @@ const MIGRATIONS = [
     INSERT INTO message_words (rowid, text) VALUES (new.seq, new.text);
   END;
   -- A delivery receipt can arrive before we have saved the message ID it belongs to.
-  CREATE TABLE early_statuses (wamid TEXT NOT NULL, event TEXT NOT NULL, received_at INTEGER NOT NULL);
+  -- News about messages that are not here yet, because WhatsApp promises no order.
+  CREATE TABLE early_news (wamid TEXT NOT NULL, event TEXT NOT NULL, received_at INTEGER NOT NULL);
+  CREATE INDEX early_news_of ON early_news(wamid);
 
   CREATE TABLE media (
     id TEXT PRIMARY KEY, mime TEXT NOT NULL, filename TEXT, size INTEGER NOT NULL,
