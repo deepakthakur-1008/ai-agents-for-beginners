@@ -126,7 +126,7 @@ export function templateService({ db, now, emit, api, settings, publicUrl, media
         item.url = button.url;
         if (placeholders(button.url).length) {
           const ending = value(`button.${index}`, 'link');
-          item.url = button.url.replace(PLACEHOLDER, ending);
+          item.url = button.url.replace(PLACEHOLDER, () => ending);
           out.push({ type: 'button', sub_type: 'url', index: String(index), parameters: [{ type: 'text', text: ending }] });
         }
       }

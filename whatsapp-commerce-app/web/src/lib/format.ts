@@ -9,9 +9,12 @@ export const money = (amount: number, currency: string): string => formatMoney(a
 /** What to put in a price box, and how to read it back. Prices are kept in the smallest unit, such as paise. */
 export const priceText = (amount: number | null | undefined, currency: string) => (amount === null || amount === undefined ? '' : toMajor(amount, currency).toFixed(amount % 10 ** currencyDigits(currency) ? currencyDigits(currency) : 0));
 export function readPrice(text: string, currency: string): number | null {
+  const digits = currencyDigits(currency);
   let plain = text.replace(/[^\d.,]/g, '');
   // In 1.234,50 the comma comes last, so the dots only group the thousands.
   if (plain.includes('.') && plain.lastIndexOf(',') > plain.lastIndexOf('.')) plain = plain.replaceAll('.', '');
+  // In 15.000 the dot groups thousands too, unless the currency really has three decimals.
+  if (digits < 3) plain = plain.replace(/\.(?=\d{3}(\D|$))/g, '');
   // Commas group digits in 1,234 and 1,00,000. In 12,50 the comma is the decimal point.
   plain = plain.replace(/,(?=\d{3}(\D|$)|\d{2},)/g, '').replace(',', '.');
   return plain === '' || Number.isNaN(Number(plain)) ? null : toMinor(Number(plain), currency);
@@ -28,6 +31,8 @@ const daysAgo = (at: number) => Math.round((midnight(Date.now()) - midnight(at))
 
 export const timeOf = (at: number) => clock.format(at);
 export const dateOf = (at: number) => (new Date(at).getFullYear() === new Date().getFullYear() ? shortDate : longDate).format(at);
+/** For paper, where "Today" would soon be wrong. */
+export const fullDate = (at: number) => `${longDate.format(at)}, ${timeOf(at)}`;
 export const dateTime = (at: number) => `${dayLabel(at)}, ${timeOf(at)}`;
 export const count = (value: number) => number.format(value);
 

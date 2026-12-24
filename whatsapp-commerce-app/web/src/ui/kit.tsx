@@ -1,6 +1,6 @@
 import { Check, ChevronDown, LoaderCircle, User, X, type LucideIcon } from 'lucide-react';
 import {
-  cloneElement, useCallback, useId, useLayoutEffect, useRef, useState, useSyncExternalStore,
+  cloneElement, useCallback, useEffect, useId, useLayoutEffect, useRef, useState, useSyncExternalStore,
   type ButtonHTMLAttributes, type FormEvent, type HTMLAttributes, type InputHTMLAttributes, type ReactElement, type ReactNode, type RefObject, type SelectHTMLAttributes, type TextareaHTMLAttributes,
 } from 'react';
 import { createPortal } from 'react-dom';
@@ -167,15 +167,28 @@ export function Select({ className, children, ...rest }: SelectHTMLAttributes<HT
 
 interface TextAreaProps extends TextareaHTMLAttributes<HTMLTextAreaElement> { inputRef?: React.RefObject<HTMLTextAreaElement | null>; max?: number }
 
+const fit = (element: HTMLTextAreaElement) => {
+  element.style.height = 'auto';
+  element.style.height = `${element.scrollHeight + 2}px`;
+};
+
 /** Grows with its text. With `max` it counts down as the limit comes near. */
 export function TextArea({ inputRef, max, className, value, ...rest }: TextAreaProps) {
   const own = useRef<HTMLTextAreaElement>(null);
   const box = inputRef ?? own;
-  useLayoutEffect(() => {
+  useLayoutEffect(() => fit(box.current!), [value, box]);
+  useEffect(() => {
+    // Inside a dialog that is only just opening there was nothing to measure yet. A new width also wraps the text anew.
     const element = box.current!;
-    element.style.height = 'auto';
-    element.style.height = `${element.scrollHeight + 2}px`;
-  }, [value, box]);
+    let width = 0;
+    const watch = new ResizeObserver(() => {
+      if (element.offsetWidth === width) return;
+      width = element.offsetWidth;
+      requestAnimationFrame(() => fit(element));
+    });
+    watch.observe(element);
+    return () => watch.disconnect();
+  }, [box]);
   const left = max === undefined ? Infinity : max - [...String(value ?? '')].length;
   return (
     <>
@@ -273,7 +286,7 @@ export function Dialog({ title, onClose, children, footer, size, onSubmit }: Dia
   );
 }
 
-interface Question { title: string; text?: ReactNode; action: string; danger?: boolean; answer: (yes: boolean) => void }
+interface Question { title: string; text?: ReactNode; action: string; keep?: string; danger?: boolean; answer: (yes: boolean) => void }
 let question: Question | null = null;
 const questionListeners = new Set<() => void>();
 const setQuestion = (next: Question | null) => {
@@ -298,7 +311,7 @@ export function Questions() {
       onClose={() => reply(false)}
       footer={
         <>
-          <Button onClick={() => reply(false)}>Cancel</Button>
+          <Button onClick={() => reply(false)}>{open.keep ?? 'Cancel'}</Button>
           <Button kind={open.danger ? 'danger' : 'primary'} autoFocus onClick={() => reply(true)}>{open.action}</Button>
         </>
       }

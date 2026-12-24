@@ -50,7 +50,7 @@ export function NewBroadcast({ onClose, onDone }: { onClose: () => void; onDone:
     placeholderData: (before) => before,
   });
   const settled = useDebounced(values, 250);
-  const shown = Object.fromEntries((template?.variables ?? []).map((v) => [v.key, (settled[v.key] || v.example || '…').replace('{name}', 'Asha').replace('{store}', store.name)]));
+  const shown = Object.fromEntries((template?.variables ?? []).map((v) => [v.key, (settled[v.key] || v.example || '…').replace('{name}', 'Asha').replace('{store}', () => store.name)]));
   const { data: preview } = useQuery({
     queryKey: ['template-preview', templateId, shown, photo],
     queryFn: () => post<Record<string, unknown> & { type: string }>('/templates/preview', { templateId, values: shown, headerMedia: photo || undefined }),

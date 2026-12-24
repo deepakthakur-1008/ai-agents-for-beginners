@@ -128,7 +128,7 @@ export function Composer({ chat, replyTo, onReplyDone }: { chat: ConversationDet
   const typed = text.match(/^\/(\S*)$/)?.[1];
   const matches = typed === undefined || note ? [] : saved.filter((r) => r.shortcut.startsWith(typed.toLowerCase())).slice(0, 6);
   const takeSaved = (reply: { text: string }) => {
-    setText(reply.text.replaceAll('{name}', firstName(contact.name)).replaceAll('{store}', store.name));
+    setText(reply.text.replaceAll('{name}', () => firstName(contact.name)).replaceAll('{store}', () => store.name));
     area.current?.focus();
   };
 

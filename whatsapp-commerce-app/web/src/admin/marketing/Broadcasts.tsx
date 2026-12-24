@@ -20,7 +20,7 @@ function CampaignPill({ campaign }: { campaign: Campaign }) {
 }
 
 export function Broadcasts({ id }: { id: string | null }) {
-  const { connected } = useMe();
+  const { connected, practising } = useMe();
   const [, go] = useLocation();
   const { data, error, refetch } = useCampaigns();
   const [adding, setAdding] = useState(false);
@@ -37,7 +37,7 @@ export function Broadcasts({ id }: { id: string | null }) {
             return (
               <li key={c.id}>
                 <Link href={`/marketing/broadcasts/${c.id}`} className="list-row campaign-row">
-                  <span><strong>{c.name}</strong><small>{dateTime(c.startedAt ?? c.createdAt)}, {plural(total, 'person', 'people')}</small></span>
+                  <span><strong>{c.name} {c.practice && !practising && <Pill>Practice</Pill>}</strong><small>{dateTime(c.startedAt ?? c.createdAt)}, {plural(total, 'person', 'people')}</small></span>
                   <span className="rates num"><span><b>{share(read, sent)}%</b><small>read</small></span><span><b>{count(replied)}</b><small>replied</small></span></span>
                   <CampaignPill campaign={c} />
                 </Link>
@@ -76,7 +76,7 @@ function BroadcastDetails({ id, onClose }: { id: string; onClose: () => void }) 
   return (
     <Dialog title={c.name} size="side" onClose={onClose} footer={running && <><span /><Button kind="danger" icon={CircleStop} onClick={stop}>{c.status === 'scheduled' ? 'Cancel broadcast' : 'Stop sending'}</Button></>}>
       <div className="form">
-        <p><CampaignPill campaign={c} /></p>
+        <p className="pills">{c.practice && <Pill>Practice</Pill>}<CampaignPill campaign={c} /></p>
         {c.status !== 'scheduled' && (
           <dl className="funnel">
             {steps.map(({ label, value }) => (

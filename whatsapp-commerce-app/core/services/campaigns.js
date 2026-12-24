@@ -34,6 +34,9 @@ export function campaignService({ db, now, emit, api, settings, contacts, templa
     return category === 'MARKETING' ? people.filter((p) => !isUsNumber(p.wa_id)) : people;
   }
 
+  const isPractice = (id) =>
+    Boolean(db.get('SELECT 1 FROM campaign_recipients r JOIN contacts c ON c.id = r.contact_id WHERE r.campaign_id = ? AND c.demo = 1 LIMIT 1', id));
+
   function view(campaign) {
     const totals = db.get(
       `SELECT count(*) AS total,
@@ -64,14 +67,17 @@ export function campaignService({ db, now, emit, api, settings, contacts, templa
       template: template && templates.view(template),
       variables: parseJson(campaign.variables, {}),
       audience: parseJson(campaign.audience, {}),
+      practice: isPractice(campaign.id),
       results: { ...Object.fromEntries(Object.entries(totals).map(([key, value]) => [key, value ?? 0])), replied },
     };
   }
 
   const valuesFor = (campaign, contact) => {
     const values = parseJson(campaign.variables, {});
-    const first = contacts.firstName(contact);
-    return Object.fromEntries(Object.entries(values).map(([key, value]) => [key, String(value).replaceAll('{name}', first).replaceAll('{store}', settings.get('store').name)]));
+    // Functions, because a "$" in a name means something else in a replacement text.
+    const first = () => contacts.firstName(contact);
+    const store = () => settings.get('store').name;
+    return Object.fromEntries(Object.entries(values).map(([key, value]) => [key, String(value).replaceAll('{name}', first).replaceAll('{store}', store)]));
   };
 
   async function sendOne(campaign, template, contactId) {
@@ -106,7 +112,11 @@ export function campaignService({ db, now, emit, api, settings, contacts, templa
     row,
     view,
 
-    list: () => db.all('SELECT * FROM campaigns ORDER BY created_at DESC LIMIT 100').map(view),
+    /** Once WhatsApp is connected, rehearsals move out of the way. */
+    list() {
+      const all = db.all('SELECT * FROM campaigns ORDER BY created_at DESC LIMIT 100').map(view);
+      return api().mode === 'demo' ? all : all.filter((c) => !c.practice);
+    },
 
     /** How many people a broadcast would reach and roughly what it costs. */
     preview({ templateId, audience: who }) {

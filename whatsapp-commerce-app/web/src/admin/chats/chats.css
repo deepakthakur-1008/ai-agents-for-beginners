@@ -8,7 +8,7 @@
 .chat-filters .icon-btn { width: 36px; height: 36px; }
 .chat-label { padding: 0 18px 8px; font-size: 14px; color: var(--ink-2); }
 .chat-label button { border: 0; background: none; color: var(--primary-ink); font-weight: 650; text-decoration: underline; text-underline-offset: 3px; }
-.chat-rows { flex: 1; min-height: 0; overflow-y: auto; overscroll-behavior: contain; padding-bottom: 12px; }
+.chat-rows { position: relative; flex: 1; min-height: 0; overflow-y: auto; overscroll-behavior: contain; padding-bottom: 12px; }
 .chat-rows .group { padding: 12px 18px 4px; font-size: 14px; color: var(--ink-3); }
 .chat-rows .more { width: 100%; }
 .chat-row { display: flex; align-items: center; gap: 12px; width: 100%; padding: 10px 16px 10px 18px; border: 0; background: none; color: inherit; text-align: left; text-decoration: none; }
@@ -153,7 +153,7 @@ button.pick-row:hover { background: var(--hover); }
 .stepper .icon-btn svg { width: 16px; height: 16px; }
 
 /* About the customer */
-.details { width: 324px; flex: none; overflow-y: auto; background: var(--panel); border-left: 1px solid var(--line); }
+.details { position: relative; width: 324px; flex: none; overflow-y: auto; background: var(--panel); border-left: 1px solid var(--line); }
 .details-body { position: relative; display: grid; gap: 20px; padding: 20px 18px 32px; }
 .dialog .details-body { padding: 0; }
 .details-close { position: absolute; top: 10px; right: 10px; }

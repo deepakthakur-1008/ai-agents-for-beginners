@@ -219,3 +219,90 @@ test('changing the currency keeps the numbers on the price tags', async () => {
   const { price, compareAt } = await world.api('GET', `/products/${product.id}`);
   assert.deepEqual([price, compareAt], [250, 300]);
 });
+
+test('payment companies get the amount counted their way', async () => {
+  const requests = [];
+  const fetch = async (url, options) => {
+    requests.push(String(url).includes('razorpay') ? JSON.parse(options.body).amount : Number(new URLSearchParams(options.body).get('line_items[0][price_data][unit_amount]')));
+    const answer = String(url).includes('razorpay') ? { id: 'plink_1', short_url: 'https://rzp.io/i/abc' } : { id: 'cs_1', url: 'https://checkout.stripe.com/c/pay/cs_1' };
+    return new Response(JSON.stringify(answer), { status: 200 });
+  };
+  // What the shop counts in, and what should be asked for.
+  for (const [currency, price, asked] of [['JPY', 1500, 1500], ['UGX', 40000, 4000000], ['IDR', 150000, 15000000], ['KWD', 12345, 12340], ['EUR', 1999, 1999]]) {
+    const world = await createWorld({ fetch });
+    await world.api('PATCH', '/settings/store', { currency, shippingFee: 0, taxPercent: 0 });
+    await world.api('PATCH', '/settings/payments', {
+      razorpay: { enabled: true, keyId: 'rzp_live_1', keySecret: 'secret', webhookSecret: 'whrz' },
+      stripe: { enabled: true, secretKey: 'sk_live_1', webhookSecret: 'whst' },
+    });
+    const { id } = await world.api('POST', '/products', { name: 'Tea', price });
+    await world.api('POST', '/shop/status', { status: 'open' });
+    requests.length = 0;
+    for (const paymentMethod of world.core.payments.methods().map((m) => m.id).filter((m) => ['razorpay', 'stripe'].includes(m))) {
+      const { token } = await world.visitor('POST', '/shop/orders', { ...shopper, items: [{ productId: id, quantity: 1 }], paymentMethod });
+      await world.core.payments.link(world.core.orders.byToken(token));
+    }
+    assert.ok(requests.length, `${currency} can be paid online`);
+    assert.deepEqual([...new Set(requests)], [asked], currency);
+  }
+});
+
+test('a payment link is made again only when it is old, not when the order changes', async () => {
+  let made = 0;
+  const fetch = async () => new Response(JSON.stringify({ id: `cs_${++made}`, url: `https://checkout.stripe.com/c/pay/cs_${made}` }), { status: 200 });
+  const world = await createWorld({ fetch });
+  await world.api('PATCH', '/settings/payments', { stripe: { enabled: true, secretKey: 'sk_live_1', webhookSecret: 'whst' } });
+  const { id } = await world.api('POST', '/products', { name: 'Tea', price: 25000 });
+  await world.api('POST', '/shop/status', { status: 'open' });
+  const { token } = await world.visitor('POST', '/shop/orders', { ...shopper, items: [{ productId: id, quantity: 1 }], paymentMethod: 'stripe' });
+  const { orders, payments } = world.core;
+  const order = () => orders.byToken(token);
+  assert.equal(await payments.link(order()), 'https://checkout.stripe.com/c/pay/cs_1');
+  assert.equal(await payments.link(order()), 'https://checkout.stripe.com/c/pay/cs_1');
+  await world.pass(11 * HOUR);
+  await world.api('PATCH', `/orders/${order().id}`, { note: 'Gift wrap' });
+  await world.pass(2 * HOUR);
+  assert.equal(await payments.link(order()), 'https://checkout.stripe.com/c/pay/cs_2', 'a note does not make an old link young again');
+});
+
+test('the owner sees which steps the customer hears about', async () => {
+  const world = await createWorld({ sample: true });
+  const candle = await find(world, 'candle');
+  const { token } = await world.visitor('POST', '/shop/orders', { ...shopper, items: [{ productId: candle.id, quantity: 1 }], paymentMethod: 'cod' });
+  const { id, contact_id } = world.core.orders.byToken(token);
+  const tells = async () => (await world.api('GET', `/orders/${id}`)).tells;
+  assert.ok((await tells()).includes('shipped'));
+  assert.ok(!(await tells()).includes('packed'), 'switched off unless the owner wants it');
+  await world.api('PATCH', '/settings/automations', { orders: { ...world.core.settings.get('automations').orders, packed: true } });
+  assert.ok((await tells()).includes('packed'));
+  assert.equal((await world.api('POST', `/orders/${id}/status`, { status: 'packed', tell: false })).sent, null);
+  assert.equal((await world.api('POST', `/orders/${id}/status`, { status: 'shipped' })).sent.type, 'template');
+  await world.api('PATCH', `/contacts/${contact_id}`, { updates: false });
+  assert.deepEqual(await tells(), [], 'nobody is told who asked not to be');
+});
+
+test('practising with a real number changes nothing about that person', async () => {
+  const world = await createWorld({ sample: true });
+  const real = await world.api('POST', '/contacts', { name: 'Uma', phone: '+44 7700 900888' });
+  const { contacts, db } = world.core;
+  db.run('UPDATE contacts SET demo = 0, address = NULL, updates_opt_in = 0 WHERE id = ?', real.id);
+  const candle = await find(world, 'candle');
+  await world.visitor('POST', '/shop/orders', { ...shopper, phone: '+44 7700 900888', items: [{ productId: candle.id, quantity: 1 }], paymentMethod: 'cod' });
+  const after = contacts.row(real.id);
+  assert.deepEqual([after.address, after.updates_opt_in], [null, 0], 'practising with a real number changes nothing about that person');
+});
+
+test('stock sold while a product is being edited stays sold, and a favourite leads the shop', async () => {
+  const world = await createWorld();
+  const tea = await world.api('POST', '/products', { name: 'Tea', price: 25000, stock: 10 });
+  await world.pass(MINUTE);
+  await world.api('POST', '/products', { name: 'Coffee', price: 35000 });
+  const names = async () => (await world.visitor('GET', '/shop/products')).map((p) => p.name);
+  assert.deepEqual(await names(), ['Coffee', 'Tea'], 'newest first');
+  await world.visitor('POST', '/shop/orders', { ...shopper, items: [{ productId: tea.id, quantity: 1 }], paymentMethod: 'cod' });
+  const edited = await world.api('PATCH', `/products/${tea.id}`, { name: 'Green tea', price: 25000, first: true });
+  assert.equal(edited.first, true);
+  assert.deepEqual(await names(), ['Green tea', 'Coffee']);
+  await world.api('PATCH', `/products/${tea.id}`, { name: 'Green tea', price: 25000, first: false });
+  assert.deepEqual(await names(), ['Coffee', 'Green tea']);
+});

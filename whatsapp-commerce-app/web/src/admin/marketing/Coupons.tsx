@@ -52,7 +52,7 @@ function NewCoupon({ onClose }: { onClose: () => void }) {
     await post('/coupons', {
       code: form.code,
       kind: form.kind,
-      value: form.kind === 'percent' ? Math.round(Number(form.value)) : readPrice(form.value, currency) ?? 0,
+      value: form.kind === 'percent' ? Math.round(Number(form.value.replace(/[^\d.]/g, ''))) : readPrice(form.value, currency) ?? 0,
       minTotal: readPrice(form.minTotal, currency),
       maxUses: form.maxUses,
       // The last day counts in full.

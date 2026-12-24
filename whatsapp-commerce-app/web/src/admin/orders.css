@@ -3,7 +3,6 @@
 .order-row .end { display: grid; justify-items: end; gap: 2px; }
 .order-row > .pill { justify-self: end; }
 .order { display: grid; gap: 16px; }
-.order-pills { display: flex; flex-wrap: wrap; gap: 6px; }
 .order section { padding-top: 16px; border-top: 1px solid var(--line); }
 .order h3 { display: flex; align-items: center; gap: 4px; margin-bottom: 4px; }
 .order h3 .icon-btn { width: 32px; height: 32px; margin-block: -6px; }
@@ -35,6 +34,7 @@
 .history small { color: var(--ink-3); }
 .history li > small { display: block; }
 .dialog.side footer { align-items: center; justify-content: space-between; }
+.print-only { display: none; }
 
 @media (max-width: 760px) {
   .order-row { grid-template-columns: minmax(0, 1fr) auto; }
@@ -45,11 +45,14 @@
   .cart-row { grid-template-columns: minmax(0, 1fr) auto; }
   .cart-row .btn { grid-column: 1 / -1; justify-self: start; margin-top: 6px; }
   .cart-row .what { grid-column: 1; grid-row: 2; }
+  .dialog.side footer .buttons { flex: 1 0 auto; flex-wrap: nowrap; justify-content: flex-end; }
+  .dialog.side footer .btn { padding-inline: 14px; white-space: nowrap; }
 }
 
 @media print {
   #root, .toasts, .no-print, .dialog header .icon-btn, .dialog footer, .order .icon-btn { display: none !important; }
   .dialog.side { position: static; width: 100%; height: auto; overflow: visible; box-shadow: none; color: #000; }
   .dialog-body { overflow: visible; }
+  .print-only { display: block; }
   .dialog::backdrop { display: none; }
 }

@@ -89,7 +89,7 @@ const MIGRATIONS = [
     id TEXT PRIMARY KEY, number INTEGER NOT NULL UNIQUE, token TEXT NOT NULL UNIQUE,
     contact_id TEXT NOT NULL REFERENCES contacts(id) ON DELETE CASCADE,
     status TEXT NOT NULL, payment_method TEXT NOT NULL, payment_status TEXT NOT NULL,
-    payment_ref TEXT, payment_url TEXT, items TEXT NOT NULL, subtotal INTEGER NOT NULL,
+    payment_ref TEXT, payment_url TEXT, payment_url_at INTEGER, items TEXT NOT NULL, subtotal INTEGER NOT NULL,
     discount INTEGER NOT NULL DEFAULT 0, coupon TEXT, shipping INTEGER NOT NULL DEFAULT 0,
     tax INTEGER NOT NULL DEFAULT 0, total INTEGER NOT NULL, currency TEXT NOT NULL,
     address TEXT, note TEXT, courier TEXT, tracking_number TEXT, tracking_url TEXT,

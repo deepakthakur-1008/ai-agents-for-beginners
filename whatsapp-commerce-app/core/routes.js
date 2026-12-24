@@ -298,12 +298,13 @@ export function createRoutes(core) {
         history: orders.history(params.id).map((e) => ({ ...e, by: names[e.by] ?? null })),
         conversationId: conversations.ensure(order.contact_id).id,
         ownWhatsApp: orders.ownWhatsApp(order),
+        tells: orders.tells(order),
       };
     }],
     ['POST', '/orders/quote', 'staff', ({ body }) => carts.quote({ items: body.items, coupon: body.coupon, practice: isRehearsal(body.contactId) })],
     ['PATCH', '/orders/:id', 'staff', ({ params, body }) => orders.setNote(params.id, body.note)],
     ['POST', '/orders/:id/status', 'staff', ({ params, body, user }) => orders.setStatus(params.id, body.status, { ...body, by: user.id })],
-    ['POST', '/orders/:id/paid', 'staff', ({ params, user }) => orders.markPaid(params.id, { by: user.id })],
+    ['POST', '/orders/:id/paid', 'staff', ({ params, body, user }) => orders.markPaid(params.id, { tell: body.tell !== false, by: user.id })],
     ['POST', '/orders/:id/refunded', 'staff', ({ params, user }) => orders.markRefunded(params.id, user.id)],
     ['POST', '/orders/:id/remind', 'staff', async ({ params, user }) => {
       const order = orders.row(params.id);

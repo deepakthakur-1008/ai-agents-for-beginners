@@ -2,10 +2,10 @@ import { useQuery } from '@tanstack/react-query';
 import {
   Banknote, BellRing, Check, Copy, ExternalLink, MapPin, MessageCircle, PackageCheck, Plus, Printer, Search, Send, ShoppingBag, Star, Truck, Undo2, X, type LucideIcon,
 } from 'lucide-react';
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { Link, useLocation, useSearch } from 'wouter';
 import { get, patch, post } from '../lib/api';
-import { count, dateTime, listTime, money, plural } from '../lib/format';
+import { count, dateTime, fullDate, listTime, money } from '../lib/format';
 import { useDebounced, useMedia } from '../lib/hooks';
 import type { ConversationDetails, Order, OrderStatus } from '../lib/types';
 import { Button, CheckBox, Dialog, Empty, Field, IconButton, Input, Loading, Pill, Problem, Segmented, TextArea, ask, copy, toast, toastError, useAction } from '../ui/kit';
@@ -23,6 +23,9 @@ export default function OrdersPage({ id }: { id: string | null }) {
   const [, go] = useLocation();
   const wanted = new URLSearchParams(useSearch()).get('show');
   const [status, setStatus] = useState(wanted ?? 'todo');
+  useEffect(() => {
+    if (wanted) setStatus(wanted);
+  }, [wanted]);
   const [q, setQ] = useState('');
   const [limit, setLimit] = useState(PAGE);
   const [adding, setAdding] = useState(false);
@@ -94,37 +97,42 @@ export default function OrdersPage({ id }: { id: string | null }) {
 }
 
 const HISTORY: Record<string, string> = { new: 'Order placed', confirmed: 'Ready to pack', packed: 'Packed', shipped: 'Sent', delivered: 'Delivered', cancelled: 'Cancelled', paid: 'Paid', refunded: 'Refunded', rated: 'Customer rating' };
-const NEXT: Partial<Record<OrderStatus, { to: OrderStatus; label: string; icon: LucideIcon; done: string }>> = {
-  confirmed: { to: 'packed', label: 'Mark as packed', icon: PackageCheck, done: 'Marked as packed' },
-  packed: { to: 'shipped', label: 'Mark as sent', icon: Truck, done: 'Marked as sent' },
-  shipped: { to: 'delivered', label: 'Mark as delivered', icon: Check, done: 'Marked as delivered' },
+const NEXT: Partial<Record<OrderStatus, { to: OrderStatus; label: string; icon: LucideIcon }>> = {
+  confirmed: { to: 'packed', label: 'Mark as packed', icon: PackageCheck },
+  packed: { to: 'shipped', label: 'Mark as sent', icon: Truck },
+  shipped: { to: 'delivered', label: 'Mark as delivered', icon: Check },
 };
+const DONE: Partial<Record<OrderStatus, string>> = { packed: 'Marked as packed', shipped: 'Marked as sent', delivered: 'Marked as delivered', cancelled: 'Order cancelled' };
 
 function OrderDetails({ id, onClose }: { id: string; onClose: () => void }) {
   const { data: order, error } = useOrder(id);
-  const { owner, connected } = useMe();
-  const [wanted, setTell] = useState(true);
+  const { owner, connected, store } = useMe();
+  const [wantsTelling, setTell] = useState(true);
   const [sending, setSending] = useState(false);
   // Real customers can only be told by the app once WhatsApp is connected.
   const canTell = connected || Boolean(order?.practice);
-  const tell = canTell && wanted;
-  const [move, busy] = useAction(async (status: OrderStatus, more: Record<string, unknown> = {}) => {
-    const next = await post<Order & { sent: { status: string } | null }>(`/orders/${id}/status`, { status, tell, ...more });
-    const failed = next.sent?.status === 'failed';
-    toast(failed ? 'Saved, but the message to the customer was not sent. Open the chat to see why.' : NEXT[order!.status]?.done ?? 'Saved', failed ? 'bad' : 'good');
+  const tells = (step: string) => Boolean(order?.tells?.includes(step));
+  const [change, busy] = useAction(async (path: string, step: string, done: string, more: Record<string, unknown> = {}) => {
+    const { sent } = await post<{ sent: { status: string } | null }>(`/orders/${id}/${path}`, { tell: wantsTelling && tells(step), ...more });
+    const failed = sent?.status === 'failed';
+    toast(failed ? 'Saved, but the message to the customer was not sent. Open the chat to see why.' : done, failed ? 'bad' : 'good');
     setSending(false);
   });
+  const move = (status: OrderStatus, more?: Record<string, unknown>) => change('status', status, DONE[status]!, { status, ...more });
+  const markPaid = () => change('paid', 'paid', 'Marked as paid');
   const run = (path: string, done: string) => post(`/orders/${id}/${path}`).then(() => toast(done), toastError);
   if (error && !order) return <Dialog title="Order" size="side" onClose={onClose}><Problem error={error} /></Dialog>;
   if (!order) return <Dialog title="Order" size="side" onClose={onClose}><Loading /></Dialog>;
 
   const next = NEXT[order.status];
   const open = !['delivered', 'cancelled'].includes(order.status);
+  const step = next?.to ?? 'paid';
   const cancel = async () => {
     const yes = await ask({
       title: `Cancel order ${order.label}?`,
-      text: `The products go back into stock${tell ? ' and the customer gets a message' : ''}.${order.paymentStatus === 'paid' ? ' It has been paid, so remember to refund the customer.' : ''}`,
+      text: `The products go back into stock${wantsTelling && tells('cancelled') ? ' and the customer gets a message' : ''}.${order.paymentStatus === 'paid' ? ' It has been paid, so remember to refund the customer.' : ''}`,
       action: 'Cancel order',
+      keep: 'Keep it',
       danger: true,
     });
     if (yes) await move('cancelled');
@@ -140,17 +148,22 @@ function OrderDetails({ id, onClose }: { id: string; onClose: () => void }) {
       onClose={onClose}
       footer={open && (
         <>
-          {canTell ? <CheckBox checked={wanted} onChange={setTell}>Tell the customer</CheckBox> : <span />}
-          {next && <Button kind="primary" icon={next.icon} busy={busy} onClick={() => (next.to === 'shipped' ? setSending(true) : move(next.to))}>{next.label}</Button>}
-          {order.status === 'new' && <Button kind="primary" icon={Banknote} onClick={() => run('paid', 'Marked as paid')}>Mark as paid</Button>}
+          {!canTell ? <span /> : tells(step) ? <CheckBox checked={wantsTelling} onChange={setTell}>Tell the customer</CheckBox> : <small className="muted">No message for this step. {owner && <Link href="/automations">Change</Link>}</small>}
+          <span className="buttons">
+            {order.status === 'confirmed' && <Button icon={Truck} onClick={() => setSending(true)}>Mark as sent</Button>}
+            {next
+              ? <Button kind="primary" icon={next.icon} busy={busy} onClick={() => (next.to === 'shipped' ? setSending(true) : move(next.to))}>{next.label}</Button>
+              : <Button kind="primary" icon={Banknote} busy={busy} onClick={markPaid}>Mark as paid</Button>}
+          </span>
         </>
       )}
     >
       <div className="order">
-        <p className="order-pills">{order.practice && <Pill>Practice</Pill>}<StatusPill order={order} /><PaymentPill order={order} />{order.rating && <span className="pill accent"><Star aria-hidden />{order.rating} of 5</span>}</p>
-        <p className="muted">{dateTime(order.createdAt)}, from {order.source === 'created by you' ? 'you' : `your ${order.source}`}</p>
+        <p className="pills">{order.practice && <Pill>Practice</Pill>}<StatusPill order={order} /><PaymentPill order={order} />{order.rating && <span className="pill accent"><Star aria-hidden />{order.rating} of 5</span>}</p>
+        <p className="muted no-print">{dateTime(order.createdAt)}, from {order.source === 'created by you' ? 'you' : `your ${order.source}`}</p>
+        <p className="print-only">{store.name}, {fullDate(order.createdAt)}</p>
         <section className="order-who">
-          <div><strong>{order.contact.name}</strong><small><a href={`tel:${order.contact.phone.replaceAll(' ', '')}`}>{order.contact.phone}</a></small></div>
+          <div><strong>{order.contact.name}</strong>{order.contact.phone && <small><a href={`tel:${order.contact.phone.replaceAll(' ', '')}`}>{order.contact.phone}</a></small>}</div>
           {canTell && <Link className="btn small no-print" href={`/chats/${order.conversationId}`}><MessageCircle aria-hidden /><span>Open chat</span></Link>}
         </section>
         {order.ownWhatsApp && (
@@ -183,13 +196,13 @@ function OrderDetails({ id, onClose }: { id: string; onClose: () => void }) {
           {order.address.phone && order.address.phone !== order.contact.phone && <p className="muted">{order.address.phone}</p>}
           {order.address.location && <a href={`https://www.google.com/maps?q=${order.address.location.latitude},${order.address.location.longitude}`} target="_blank" rel="noopener noreferrer"><MapPin aria-hidden /> Open the map</a>}
           {(order.courier || order.trackingNumber) && (
-            <p className="tracking"><Truck aria-hidden /> {[order.courier, order.trackingNumber].filter(Boolean).join(', ')} {order.trackingUrl && <a href={order.trackingUrl} target="_blank" rel="noopener noreferrer">Track it</a>}</p>
+            <p className="tracking"><Truck aria-hidden /> {[order.courier, order.trackingNumber].filter(Boolean).join(', ')} {order.trackingUrl && <a href={order.trackingUrl} target="_blank" rel="noopener noreferrer" className="no-print">Track it</a>}</p>
           )}
         </section>
         <Note key={order.id} order={order} />
         <section className="buttons no-print">
-          {canTell && order.paymentStatus === 'pending' && order.status !== 'cancelled' && <Button small icon={BellRing} onClick={() => run('remind', 'Payment reminder sent')}>Ask for payment again</Button>}
-          {order.paymentStatus === 'pending' && order.status !== 'new' && order.status !== 'cancelled' && <Button small icon={Banknote} onClick={() => run('paid', 'Marked as paid')}>Mark as paid</Button>}
+          {tells('placed') && order.paymentStatus === 'pending' && order.status !== 'cancelled' && <Button small icon={BellRing} onClick={() => run('remind', 'Payment reminder sent')}>Ask for payment again</Button>}
+          {order.paymentStatus === 'pending' && order.status !== 'new' && order.status !== 'cancelled' && <Button small icon={Banknote} onClick={markPaid}>Mark as paid</Button>}
           {order.paymentStatus === 'paid' && <Button small icon={Undo2} onClick={refund}>Mark as refunded</Button>}
           <Button small icon={Printer} onClick={() => window.print()}>Print</Button>
           <a className="btn small" href={order.pageUrl} target="_blank" rel="noopener noreferrer"><ExternalLink aria-hidden /><span>What the customer sees</span></a>
@@ -204,7 +217,7 @@ function OrderDetails({ id, onClose }: { id: string; onClose: () => void }) {
           </ol>
         </section>
       </div>
-      {sending && <SendOrder order={order} tell={tell} busy={busy} onClose={() => setSending(false)} onSend={(details) => move('shipped', details)} />}
+      {sending && <SendOrder order={order} tell={wantsTelling && tells('shipped')} busy={busy} onClose={() => setSending(false)} onSend={(details) => move('shipped', details)} />}
     </Dialog>
   );
 }
@@ -237,7 +250,7 @@ function Note({ order }: { order: Order }) {
   };
   return (
     <section className={text ? undefined : 'no-print'}>
-      <Field label="Note" hint={order.note ? undefined : `For you and your team. ${plural(order.items.length, 'item')} to pack.`}><TextArea value={text} onChange={(event) => setText(event.target.value)} onBlur={save} max={500} /></Field>
+      <Field label="Note" hint={order.note ? undefined : 'For you and your team. It is also printed.'}><TextArea value={text} onChange={(event) => setText(event.target.value)} onBlur={save} max={500} /></Field>
     </section>
   );
 }

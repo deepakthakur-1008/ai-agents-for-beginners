@@ -30,7 +30,8 @@
 .address { overflow-wrap: anywhere; }
 
 /* A screen */
-.page { flex: 1; min-height: 0; overflow-y: auto; }
+/* Positioned, so that hidden labels inside scroll along instead of stretching the window. */
+.page { position: relative; flex: 1; min-height: 0; overflow-y: auto; }
 .page-in { max-width: 1180px; margin: 0 auto; padding: 28px clamp(16px, 3vw, 40px) 64px; display: grid; gap: 22px; }
 .page-in > * { min-width: 0; }
 .page-head { display: flex; flex-wrap: wrap; align-items: center; gap: 12px; }

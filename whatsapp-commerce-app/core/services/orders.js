@@ -88,12 +88,18 @@ export function orderService({ db, now, emit, settings, api, practising, contact
     return `https://wa.me/${contact.wa_id}?text=${encodeURIComponent(`${updateText(order, step)}\n\n${link}`)}`;
   }
 
+  /** The steps this customer gets a message about. */
+  function tells(order) {
+    const { enabled, ...steps } = settings.get('automations').orders;
+    const contact = contacts.row(order.contact_id);
+    if (!enabled || !contact.updates_opt_in || contact.blocked || !contacts.canMessage(contact)) return [];
+    return Object.keys(steps).filter((step) => steps[step]);
+  }
+
   /** Tells the customer what happened: as a normal message while the chat is open, otherwise with a template. */
   async function notify(order, step, { by = 'bot' } = {}) {
-    const rules = settings.get('automations').orders;
-    if (!rules.enabled || !rules[step]) return null;
+    if (!tells(order).includes(step)) return null;
     const contact = contacts.row(order.contact_id);
-    if (!contact.updates_opt_in || contact.blocked || !contacts.canMessage(contact)) return null;
     const conversation = conversations.ensure(contact.id);
     const name = firstName(order);
     const mustPay = step === 'placed' && order.payment_method !== 'cod';
@@ -177,6 +183,7 @@ export function orderService({ db, now, emit, settings, api, practising, contact
     pageUrl,
     orderLines,
     ownWhatsApp,
+    tells,
     notify,
     deliveryText,
 
@@ -258,10 +265,13 @@ export function orderService({ db, now, emit, settings, api, practising, contact
         const open = cartId ?? carts.openFor(contactId)?.id;
         if (open) carts.close(open, 'ordered', id);
         const contact = contacts.row(contactId);
-        db.run(
-          'UPDATE contacts SET address = ?, name = coalesce(name, ?), updates_opt_in = 1 WHERE id = ?',
-          where.text, contact.profile_name ? null : where.name || null, contactId,
-        );
+        // Practising with a real person's number changes nothing about them.
+        if (!demo || contact.demo) {
+          db.run(
+            'UPDATE contacts SET address = ?, name = coalesce(name, ?), updates_opt_in = 1 WHERE id = ?',
+            where.text, contact.profile_name ? null : where.name || null, contactId,
+          );
+        }
       });
       // Someone who never pays online should not keep a product from others for ever.
       if (['razorpay', 'stripe', 'practice'].includes(paymentMethod) && !by) jobs.replace(`unpaid:${id}`, 'unpaid_order', now() + UNPAID_LIFE, { orderId: id });
@@ -303,7 +313,7 @@ export function orderService({ db, now, emit, settings, api, practising, contact
     },
 
     /** Money arrived: from a payment company, or because someone pressed "Mark as paid". */
-    async markPaid(id, { reference = null, by = null } = {}) {
+    async markPaid(id, { reference = null, tell = true, by = null } = {}) {
       const order = row(id);
       if (order.payment_status === 'paid') return view(order);
       db.tx(() => {
@@ -320,8 +330,8 @@ export function orderService({ db, now, emit, settings, api, practising, contact
         return view(row(id));
       }
       jobs.cancel(`unpaid:${id}`);
-      await tellCustomer(row(id), 'paid');
-      return view(row(id));
+      const sent = tell ? await tellCustomer(row(id), 'paid') : null;
+      return { ...view(row(id)), sent };
     },
 
     markRefunded(id, by) {

@@ -130,6 +130,8 @@ export interface Product {
   image: Id | null;
   images: Id[];
   active: boolean;
+  /** At the top of the shop. */
+  first: boolean;
   /** Part of the sample shop. Real customers never see it. */
   practice: boolean;
 }
@@ -195,6 +197,8 @@ export interface Order {
   conversationId?: Id;
   /** Opens the owner's own WhatsApp with the update written, while no number is connected here. */
   ownWhatsApp?: string | null;
+  /** The steps this customer gets a message about, such as "shipped" or "paid". */
+  tells?: string[];
 }
 
 /** What someone chose and then left without ordering. */
@@ -236,6 +240,7 @@ export interface Campaign {
   template: Template | null;
   variables: Record<string, string>;
   audience: { type?: string; labels?: Id[]; contacts?: Id[] };
+  practice: boolean;
   results: { total: number; waiting: number; skipped: number; sent: number; delivered: number; read: number; failed: number; replied: number };
   recipients?: { contactId: Id; conversationId: Id | null; name: string; status: string; reason: string }[];
 }

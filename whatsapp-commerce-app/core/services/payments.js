@@ -1,4 +1,5 @@
-import { formatMoney } from '../lib/money.js';
+import { currencyDigits, formatMoney, toMajor } from '../lib/money.js';
+import { HOUR } from '../lib/time.js';
 import { fail, parseJson } from '../lib/util.js';
 
 async function hmac(secret, text) {
@@ -16,8 +17,15 @@ export function sameText(a, b) {
   return difference === 0;
 }
 
-// Stripe counts Ugandan shillings in hundredths even though the currency has none.
-const stripeAmount = (order) => (order.currency === 'UGX' ? order.total * 100 : order.total);
+// Only these are sent to Stripe and Razorpay without decimals. Others get two, even where shops do not write them.
+const WHOLE_ONLY = new Set(['BIF', 'CLP', 'DJF', 'GNF', 'JPY', 'KMF', 'KRW', 'MGA', 'PYG', 'RWF', 'VND', 'VUV', 'XAF', 'XOF', 'XPF']);
+/** The order's total the way payment companies count it. With three decimals, the last one has to be a zero. */
+function amountDue({ total, currency }) {
+  if (currencyDigits(currency) === 3) return Math.floor(total / 10) * 10;
+  return currencyDigits(currency) === 0 && !WHOLE_ONLY.has(currency) ? total * 100 : total;
+}
+
+const LINK_LIFE = 12 * HOUR;
 
 const LABELS = {
   cod: ['Cash on delivery', 'Pay when it arrives'],
@@ -74,7 +82,7 @@ export function paymentService({ db, now, fetch, settings, practising, orders, l
     );
 
   const saveLink = (order, reference, url) =>
-    db.run('UPDATE orders SET payment_ref = ?, payment_url = ?, updated_at = ? WHERE id = ?', reference, url, now(), order.id);
+    db.run('UPDATE orders SET payment_ref = ?, payment_url = ?, payment_url_at = ? WHERE id = ?', reference, url, now(), order.id);
 
   const CREATE = {
     async razorpay(order) {
@@ -82,7 +90,7 @@ export function paymentService({ db, now, fetch, settings, practising, orders, l
       const link = await razorpay('payment_links', {
         method: 'POST',
         body: JSON.stringify({
-          amount: order.total,
+          amount: amountDue(order),
           currency: order.currency,
           // A reference can only be used once, so a second link for the same order needs a new one.
           reference_id: `${order.id}-${now().toString(36)}`,
@@ -101,7 +109,7 @@ export function paymentService({ db, now, fetch, settings, practising, orders, l
         mode: 'payment',
         'line_items[0][quantity]': '1',
         'line_items[0][price_data][currency]': order.currency.toLowerCase(),
-        'line_items[0][price_data][unit_amount]': String(stripeAmount(order)),
+        'line_items[0][price_data][unit_amount]': String(amountDue(order)),
         'line_items[0][price_data][product_data][name]': `Order #${order.number}`,
         client_reference_id: order.id,
         'metadata[order_id]': order.id,
@@ -117,11 +125,11 @@ export function paymentService({ db, now, fetch, settings, practising, orders, l
   const CHECK = {
     async razorpay(order) {
       const link = await razorpay(`payment_links/${encodeURIComponent(order.payment_ref)}`);
-      return link.status === 'paid' && link.amount === order.total ? (link.payments?.[0]?.payment_id ?? link.id) : null;
+      return link.status === 'paid' && link.amount === amountDue(order) ? (link.payments?.[0]?.payment_id ?? link.id) : null;
     },
     async stripe(order) {
       const session = await stripe(`checkout/sessions/${encodeURIComponent(order.payment_ref)}`);
-      return session.payment_status === 'paid' && session.amount_total === stripeAmount(order) ? (session.payment_intent ?? session.id) : null;
+      return session.payment_status === 'paid' && session.amount_total === amountDue(order) ? (session.payment_intent ?? session.id) : null;
     },
   };
 
@@ -147,7 +155,7 @@ export function paymentService({ db, now, fetch, settings, practising, orders, l
     /** Where the shopper goes to pay. Links expire, so an old one is checked and replaced. */
     async link(order) {
       if (!this.canPay(order)) return null;
-      const fresh = order.payment_url && now() - order.updated_at < 12 * 60 * 60 * 1000;
+      const fresh = order.payment_url && now() - order.payment_url_at < LINK_LIFE;
       return fresh ? order.payment_url : CREATE[order.payment_method](order);
     },
 
@@ -157,7 +165,7 @@ export function paymentService({ db, now, fetch, settings, practising, orders, l
       const query = new URLSearchParams({
         pa: vpa,
         pn: name || settings.get('store').name,
-        am: (order.total / 100).toFixed(2),
+        am: toMajor(order.total, 'INR').toFixed(2),
         cu: 'INR',
         tn: `Order ${order.number}`,
       });
@@ -178,7 +186,7 @@ export function paymentService({ db, now, fetch, settings, practising, orders, l
       if (event.event !== 'payment_link.paid') return;
       const link = event.payload?.payment_link?.entity;
       const order = db.get('SELECT * FROM orders WHERE id = ?', link?.notes?.order_id ?? '') ?? db.get('SELECT * FROM orders WHERE payment_ref = ?', link?.id ?? '');
-      if (order && link.amount_paid >= order.total && link.currency === order.currency) {
+      if (order && link.amount_paid >= amountDue(order) && link.currency === order.currency) {
         await orders.markPaid(order.id, { reference: event.payload.payment?.entity?.id ?? link.id });
       }
     },
@@ -194,7 +202,7 @@ export function paymentService({ db, now, fetch, settings, practising, orders, l
       if (!['checkout.session.completed', 'checkout.session.async_payment_succeeded'].includes(event.type)) return;
       const session = event.data.object;
       const order = db.get('SELECT * FROM orders WHERE id = ?', session.client_reference_id ?? '');
-      if (order && session.payment_status === 'paid' && session.amount_total >= stripeAmount(order) && session.currency.toUpperCase() === order.currency) {
+      if (order && session.payment_status === 'paid' && session.amount_total >= amountDue(order) && session.currency.toUpperCase() === order.currency) {
         await orders.markPaid(order.id, { reference: session.payment_intent ?? session.id });
       }
     },

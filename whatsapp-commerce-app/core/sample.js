@@ -254,7 +254,10 @@ export async function loadSample(core) {
   const left = carts.save({ items: [{ productId: byImage.lamp.id, quantity: 1 }], contactId: people.neha.id, source: 'web' });
   const later = db.get('SELECT id, created_at FROM orders WHERE contact_id = ? ORDER BY created_at LIMIT 1 OFFSET 1', people.neha.id);
   db.run("UPDATE carts SET status = 'ordered', order_id = ?, reminded_at = ? WHERE id = ?", later.id, later.created_at - HOUR, left.id);
-  core.jobs.cancel(`cart:${left.id}`);
+  // And one that is still waiting for a reminder.
+  const waiting = carts.save({ items: [{ productId: byImage.throw.id, quantity: 1 }, { productId: byImage.candle.id, quantity: 2 }], contactId: people.sara.id, source: 'web' });
+  db.run('UPDATE carts SET created_at = ?, updated_at = ? WHERE id = ?', now() - 3 * HOUR, now() - 3 * HOUR, waiting.id);
+  for (const cart of [left, waiting]) core.jobs.cancel(`cart:${cart.id}`);
 
   settings.save('store', {
     ...(!settings.get('store').tagline && { tagline: 'Handmade things for a warmer home' }),

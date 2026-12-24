@@ -132,7 +132,7 @@ export function CreateOrder({ chat, onClose, onDone }: PanelProps & { onDone?: (
               <div className="sum"><span>Total</span><b>{money(quote.total, currency)}</b></div>
               {[...quote.problems, quote.couponProblem].filter(Boolean).map((problem) => <p key={problem} className="hint over">{problem}</p>)}
             </div>
-          ) : <p className="hint">Add products on the left. The total appears here.</p>}
+          ) : <p className="hint">Add products to see the total.</p>}
           <Field label="Deliver to"><TextArea rows={3} value={form.address} onChange={(event) => setForm({ ...form, address: event.target.value })} placeholder="Name, street, city, postcode" /></Field>
           <div className="row">
             <Field label="Payment" hint={shop?.payments.find((p) => p.id === method)?.hint}>

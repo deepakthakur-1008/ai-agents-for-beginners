@@ -20,6 +20,7 @@ export function codeService({ db, now, api, settings, secrets, practising, conta
       if (previous && now() - previous.sent_at < 45_000) fail('We just sent a code. Wait a moment before asking for another.', { status: 429 });
       const code = newDigits(6);
       const contact = contacts.fromPhone(`+${waId}`, { source: 'website', practice: practising() });
+      if (contact.blocked) fail('Codes cannot be sent to this number. Please contact the shop.', { status: 403 });
       const template = templates.starter('login_code');
       const message = template
         ? templates.message(template, { code })

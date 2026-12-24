@@ -152,7 +152,7 @@ export function reportService({ db, now, settings, campaigns, products, conversa
         ratings: { count: ratings.count, average: ratings.average },
         cost: cost(from),
         replies: { used: repliesThisMonth(), free: FREE_REPLIES },
-        broadcasts: campaigns.list().filter((c) => c.createdAt >= from).slice(0, 5),
+        broadcasts: campaigns.list().filter((c) => c.createdAt >= from && c.practice === practising()).slice(0, 5),
       };
     },
   };

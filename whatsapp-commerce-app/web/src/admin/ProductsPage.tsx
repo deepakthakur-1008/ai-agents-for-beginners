@@ -18,7 +18,7 @@ export default function ProductsPage({ id }: { id: string | null }) {
   const [q, setQ] = useState('');
   const search = useDebounced(q.trim());
   const { data, error, refetch } = useProducts(search);
-  const { data: opened } = useQuery({ queryKey: ['products', 'one', id], queryFn: () => get<Product>(`/products/${id}`), enabled: Boolean(id) && id !== 'new', staleTime: 0 });
+  const { data: opened } = useQuery({ queryKey: ['products', 'one', id], queryFn: () => get<Product>(`/products/${id}`), enabled: Boolean(id) && id !== 'new', staleTime: 0, gcTime: 0 });
   const close = () => go('/products');
   return (
     <div className="page">
@@ -76,25 +76,31 @@ function Editor({ product, onClose }: { product?: Product; onClose: () => void }
     counts: product ? product.stock !== null : false,
     stock: String(product?.stock ?? 10),
     active: product?.active ?? true,
+    first: product?.first ?? false,
     sku: product?.sku ?? '',
     images: product?.images ?? [],
     optionName: product?.options?.name ?? '',
     optionValues: product?.options?.values ?? [],
   });
   const [choices, setChoices] = useState(Boolean(product?.options));
+  const [adding, setAdding] = useState(false);
+  const [stockBefore] = useState(product?.stock);
   const change = (values: Partial<typeof form>) => setForm((now) => ({ ...now, ...values }));
   const [save, busy] = useAction(async () => {
     const price = readPrice(form.price, currency);
     if (!form.name.trim()) throw new Error('Give the product a name.');
     if (price === null) throw new Error('Add a price.');
+    const stock = form.counts ? Number(form.stock || 0) : null;
     const input = {
       name: form.name,
       description: form.description,
       price,
       compareAt: readPrice(form.compareAt, currency),
       category: form.category,
-      stock: form.counts ? Number(form.stock || 0) : null,
+      // Orders may have changed the stock since this opened, so it is only saved when it was changed here.
+      ...(stock !== stockBefore && { stock }),
       active: form.active,
+      first: form.first,
       sku: form.sku,
       images: form.images,
       options: choices ? { name: form.optionName, values: form.optionValues } : null,
@@ -117,13 +123,13 @@ function Editor({ product, onClose }: { product?: Product; onClose: () => void }
       footer={
         <>
           {product ? <Button kind="danger" icon={Trash2} onClick={drop}>Delete</Button> : <span />}
-          <Button kind="primary" type="submit" busy={busy}>{product ? 'Save' : 'Add to my shop'}</Button>
+          <Button kind="primary" type="submit" busy={busy || adding}>{adding ? 'Adding photos' : product ? 'Save' : 'Add to my shop'}</Button>
         </>
       }
     >
       <div className="form">
         {product?.practice && <p className="strip info rounded"><span>This is a sample to practise with, so real customers do not see it. Change it into something you sell and save it, and it becomes yours.</span></p>}
-        <Photos images={form.images} onChange={(images) => change({ images })} />
+        <Photos images={form.images} busy={adding} onBusy={setAdding} onChange={(edit) => setForm((now) => ({ ...now, images: edit(now.images) }))} />
         <Field label="Name"><Input value={form.name} onChange={(event) => change({ name: event.target.value })} maxLength={120} autoFocus={!product} /></Field>
         <div className="row">
           <Field label={`Price (${symbol})`}><Input inputMode="decimal" value={form.price} onChange={(event) => change({ price: event.target.value })} /></Field>
@@ -144,27 +150,29 @@ function Editor({ product, onClose }: { product?: Product; onClose: () => void }
         <Switch label="Count my stock" hint="The shop stops selling when none are left" checked={form.counts} onChange={(counts) => change({ counts })} />
         {form.counts && <div className="nested"><Field label="How many do you have?"><Input type="number" min={0} step={1} value={form.stock} onChange={(event) => change({ stock: event.target.value })} /></Field></div>}
         <Switch label="Show in my shop" checked={form.active} onChange={(active) => change({ active })} />
+        {form.active && <Switch label="Show it first" hint="At the top of your shop, with its photo on the front page" checked={form.first} onChange={(first) => change({ first })} />}
         {product && <Field label="Product code" hint="Links this product to your Meta catalog and your own records."><Input value={form.sku} onChange={(event) => change({ sku: event.target.value })} maxLength={40} /></Field>}
       </div>
     </Dialog>
   );
 }
 
-function Photos({ images, onChange }: { images: string[]; onChange: (images: string[]) => void }) {
+const MOST_PHOTOS = 8;
+
+function Photos({ images, busy, onBusy, onChange }: { images: string[]; busy: boolean; onBusy: (busy: boolean) => void; onChange: (edit: (images: string[]) => string[]) => void }) {
   const picker = useRef<HTMLInputElement>(null);
-  const [busy, setBusy] = useState(0);
   const add = async (files: File[]) => {
-    const list = [...images];
-    setBusy(files.length);
-    for (const file of files.slice(0, 8 - images.length)) {
+    if (busy) return;
+    onBusy(true);
+    for (const file of files.slice(0, MOST_PHOTOS - images.length)) {
       try {
-        list.push((await uploadFile(file, 'product')).id);
-        onChange([...list]);
+        const { id } = await uploadFile(file, 'product');
+        onChange((now) => [...now, id].slice(0, MOST_PHOTOS));
       } catch (error) {
         toastError(error);
       }
     }
-    setBusy(0);
+    onBusy(false);
   };
   return (
     <div
@@ -179,13 +187,13 @@ function Photos({ images, onChange }: { images: string[]; onChange: (images: str
         <figure key={id}>
           <img src={mediaUrl(id)} alt={index ? `Photo ${index + 1}` : 'Main photo'} />
           <figcaption>
-            {index === 0 ? <span>Main photo</span> : <IconButton label="Make this the main photo" icon={Star} onClick={() => onChange([id, ...images.filter((i) => i !== id)])} />}
-            <IconButton label="Remove photo" icon={Trash2} onClick={() => onChange(images.filter((i) => i !== id))} />
+            {index === 0 ? <span>Main photo</span> : <IconButton label="Make this the main photo" icon={Star} onClick={() => onChange((now) => [id, ...now.filter((i) => i !== id)])} />}
+            <IconButton label="Remove photo" icon={Trash2} onClick={() => onChange((now) => now.filter((i) => i !== id))} />
           </figcaption>
         </figure>
       ))}
-      {images.length < 8 && (
-        <button type="button" className={cx('pick-file', !images.length && 'first')} onClick={() => picker.current!.click()} disabled={busy > 0}>
+      {images.length < MOST_PHOTOS && (
+        <button type="button" className={cx('pick-file', !images.length && 'first')} onClick={() => picker.current!.click()} disabled={busy}>
           <ImagePlus aria-hidden /><span>{busy ? 'Adding…' : images.length ? 'Add another' : 'Add a photo'}</span>
           {!images.length && !busy && <small>Drop it here, or tap to choose. Daylight and a plain background work best.</small>}
         </button>

@@ -20,6 +20,7 @@ export function productService({ db, now, emit, settings, publicUrl, practising 
     image: p.image,
     images: parseJson(p.images, []),
     active: Boolean(p.active),
+    first: p.sort < 0,
     practice: Boolean(p.demo),
   });
 
@@ -60,6 +61,7 @@ export function productService({ db, now, emit, settings, publicUrl, practising 
       image: images[0] ?? null,
       images: JSON.stringify(images),
       active: has('active') ? Boolean(input.active) : Boolean(current?.active ?? true),
+      sort: has('first') && Boolean(input.first) !== (current?.sort < 0) ? (input.first ? -1 : 0) : (current?.sort ?? 0),
       sku: has('sku') && oneLine(input.sku, 40) ? oneLine(input.sku, 40) : current?.sku,
     };
   }
@@ -71,7 +73,7 @@ export function productService({ db, now, emit, settings, publicUrl, practising 
     bySku: (sku) => db.get('SELECT * FROM products WHERE sku = ?', sku),
     bySlug: (slug) => db.get('SELECT * FROM products WHERE slug = ?', slug),
 
-    list({ q = '', category = '', all = false, limit = 500, practice = practising() } = {}) {
+    list({ q = '', category = '', all = false, limit = 5000, practice = practising() } = {}) {
       const where = [all ? '1 = 1' : 'active = 1', all || practice ? '1 = 1' : 'demo = 0'];
       const params = [];
       if (q.trim()) {
@@ -93,7 +95,7 @@ export function productService({ db, now, emit, settings, publicUrl, practising 
         `SELECT category AS name, count(*) AS count FROM products WHERE active = 1 AND category IS NOT NULL ${practice ? '' : 'AND demo = 0'} GROUP BY category ORDER BY min(sort), category`,
       ),
 
-    create(input, { demo = false, sort = 0 } = {}) {
+    create(input, { demo = false, sort } = {}) {
       const id = newId('prd');
       const p = read(input);
       const slug = unique('slug', slugify(p.name));
@@ -102,7 +104,7 @@ export function productService({ db, now, emit, settings, publicUrl, practising 
       db.run(
         `INSERT INTO products (id, sku, slug, name, description, price, compare_at, stock, category, options, image, images, active, sort, demo, created_at, updated_at)
          VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-        id, sku, slug, p.name, p.description, p.price, p.compareAt, p.stock, p.category, p.options, p.image, p.images, p.active, sort, demo, now(), now(),
+        id, sku, slug, p.name, p.description, p.price, p.compareAt, p.stock, p.category, p.options, p.image, p.images, p.active, sort ?? p.sort, demo, now(), now(),
       );
       changed();
       return view(row(id));
@@ -114,8 +116,8 @@ export function productService({ db, now, emit, settings, publicUrl, practising 
       if (p.sku !== current.sku && db.get('SELECT 1 FROM products WHERE sku = ? AND id != ?', p.sku, id)) fail('Another product already uses that code.');
       db.run(
         `UPDATE products SET sku = ?, name = ?, description = ?, price = ?, compare_at = ?, stock = ?, category = ?, options = ?, image = ?,
-           images = ?, active = ?, demo = ?, updated_at = ? WHERE id = ?`,
-        p.sku, p.name, p.description, p.price, p.compareAt, p.stock, p.category, p.options, p.image, p.images, p.active,
+           images = ?, active = ?, sort = ?, demo = ?, updated_at = ? WHERE id = ?`,
+        p.sku, p.name, p.description, p.price, p.compareAt, p.stock, p.category, p.options, p.image, p.images, p.active, p.sort,
         // Someone who edits a sample product is making it their own.
         'name' in input ? 0 : current.demo, now(), id,
       );
