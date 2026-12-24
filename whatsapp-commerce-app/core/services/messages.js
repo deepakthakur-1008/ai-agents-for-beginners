@@ -1,5 +1,5 @@
 import { HOUR } from '../lib/time.js';
-import { clean, clip, fail, isHttpUrl, newId, notFound, parseJson } from '../lib/util.js';
+import { clean, clip, fail, isHttpUrl, listOf, newId, notFound, pageOf, parseJson } from '../lib/util.js';
 import { buildPayload, checkMessage, filesToUpload, previewText } from '../whatsapp/message.js';
 import { explainError } from '../whatsapp/errors.js';
 import { NOT_TAKEN, uploadType } from '../whatsapp/limits.js';
@@ -294,10 +294,10 @@ export function messageService({ db, now, emit, api, contacts, conversations, me
       conversations.changed(target.conversation_id);
     },
 
-    list(conversationId, { before, limit = 50 } = {}) {
+    list(conversationId, { before, limit } = {}) {
       conversations.row(conversationId);
       const cursor = before ? row(before) : null;
-      const size = Math.min(100, Number(limit) || 50);
+      const { limit: size } = pageOf({ limit }, 50, 100);
       const rows = db.all(
         `SELECT * FROM messages WHERE conversation_id = ? AND hidden = 0
            ${cursor ? 'AND (created_at < ? OR (created_at = ? AND rowid < (SELECT rowid FROM messages WHERE id = ?)))' : ''}
@@ -414,7 +414,7 @@ export function messageService({ db, now, emit, api, contacts, conversations, me
       }
       const { forwarded, about, metaId, fileError, animated, basis, introduction, ...clear } = content;
       const results = [];
-      for (const conversationId of conversationIds.slice(0, 5)) {
+      for (const conversationId of listOf(conversationIds).slice(0, 5)) {
         // One chat that cannot take it should not keep it from the others.
         results.push(await this.reply(conversationId, { type: message.type, ...clear }, { user }).catch((error) => ({ conversationId, status: 'failed', error: { message: error.message } })));
       }

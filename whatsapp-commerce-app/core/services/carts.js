@@ -1,6 +1,6 @@
 import { formatMoney, readPrice } from '../lib/money.js';
 import { MINUTE } from '../lib/time.js';
-import { clip, fail, newCode, newId, oneLine, parseJson } from '../lib/util.js';
+import { clip, fail, isObject, listOf, newCode, newId, oneLine, parseJson, textOf } from '../lib/util.js';
 
 export function cartService({ db, now, emit, settings, contacts, products, jobs, practising }) {
   const money = (amount) => formatMoney(amount, settings.get('store').currency);
@@ -73,8 +73,8 @@ export function cartService({ db, now, emit, settings, contacts, products, jobs,
     const problems = [];
     let choose = null;
     const wanted = new Map();
-    for (const item of Array.isArray(items) ? items.slice(0, 50) : []) {
-      const product = db.get('SELECT * FROM products WHERE id = ? OR sku = ?', String(item.productId ?? ''), String(item.sku ?? ''));
+    for (const item of listOf(items).filter(isObject).slice(0, 50)) {
+      const product = db.get('SELECT * FROM products WHERE id = ? OR sku = ?', textOf(item.productId), textOf(item.sku));
       if (!products.isForSale(product, practice)) {
         problems.push('Something in your cart is no longer for sale.');
         continue;
@@ -182,9 +182,9 @@ export function cartService({ db, now, emit, settings, contacts, products, jobs,
     ...quote({ items: parseJson(cart.items, []), coupon: cart.coupon, practice: isPractice(cart) }),
   });
   const keep = (items) =>
-    (Array.isArray(items) ? items : []).slice(0, 50).map((i) => ({
-      ...(i.productId && { productId: String(i.productId) }),
-      ...(i.sku && { sku: String(i.sku) }),
+    listOf(items).filter(isObject).slice(0, 50).map((i) => ({
+      ...(i.productId && { productId: textOf(i.productId) }),
+      ...(i.sku && { sku: textOf(i.sku) }),
       option: i.option ? oneLine(i.option, 24) : null,
       quantity: Math.min(99, Math.max(1, Math.round(Number(i.quantity) || 1))),
     }));

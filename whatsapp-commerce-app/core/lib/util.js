@@ -62,8 +62,23 @@ export function decodeText(bytes) {
   }
 }
 
+export const isObject = (value) => value !== null && typeof value === 'object' && !Array.isArray(value);
+/** A list that came with a request. Anything else counts as empty. */
+export const listOf = (value) => (Array.isArray(value) ? value : []);
+/** What someone typed. A list or an object is nothing that a person types. */
+export const textOf = (value) => (typeof value === 'object' ? '' : String(value ?? ''));
+/** Finds something by a name from outside, but not what every object has, such as "constructor". */
+export const lookUp = (table, name) => (typeof name === 'string' && Object.hasOwn(table, name) ? table[name] : undefined);
+
+/** Which part of a long list was asked for. */
+export function pageOf({ limit, offset }, usual, most = 200) {
+  const size = Math.trunc(Number(limit));
+  const skip = Math.trunc(Number(offset));
+  return { limit: size >= 1 ? Math.min(size, most) : usual, offset: skip >= 1 ? Math.min(skip, 1e9) : 0 };
+}
+
 export const clean = (value, max = 500) =>
-  String(value ?? '')
+  textOf(value)
     .replace(/[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f]/g, '')
     .trim()
     .slice(0, max);
@@ -85,7 +100,7 @@ export const fill = (text, values) =>
     .trim();
 
 export const slugify = (text) =>
-  String(text ?? '')
+  textOf(text)
     .normalize('NFKD')
     .replace(/[\u0300-\u036f]/g, '')
     .toLowerCase()

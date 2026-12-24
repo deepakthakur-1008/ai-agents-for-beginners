@@ -1,7 +1,7 @@
 import { formatMoney } from '../lib/money.js';
 import { formatPhone, normalizePhone } from '../lib/places.js';
 import { HOUR } from '../lib/time.js';
-import { clean, clip, fail, isHttpUrl, newId, newToken, notFound, oneLine, parseJson } from '../lib/util.js';
+import { clean, clip, fail, isHttpUrl, newId, newToken, notFound, oneLine, pageOf, parseJson } from '../lib/util.js';
 
 const STATUSES = ['new', 'confirmed', 'packed', 'shipped', 'delivered', 'cancelled'];
 
@@ -212,7 +212,8 @@ export function orderService({ db, now, emit, settings, api, practising, contact
       };
     },
 
-    list({ status = '', q = '', contactId = '', limit = 50, offset = 0 } = {}) {
+    list({ status = '', q = '', contactId = '', ...rest } = {}) {
+      const { limit, offset } = pageOf(rest, 50);
       // Once the shop is open, practice orders move out of the way.
       const shown = status === 'practice' ? 'o.demo = 1' : practising() || contactId ? '1 = 1' : 'o.demo = 0';
       const where = [shown];
@@ -239,7 +240,7 @@ export function orderService({ db, now, emit, settings, api, practising, contact
           ...Object.fromEntries(db.all(`SELECT status, count(*) AS n FROM orders o WHERE ${practising() ? '1 = 1' : 'o.demo = 0'} GROUP BY status`).map((r) => [r.status, r.n])),
           practice: practising() ? 0 : db.get('SELECT count(*) AS n FROM orders WHERE demo = 1').n,
         },
-        orders: db.all(`SELECT o.* ${from} ORDER BY o.created_at DESC LIMIT ? OFFSET ?`, ...params, Math.min(200, Number(limit) || 50), Number(offset) || 0).map(view),
+        orders: db.all(`SELECT o.* ${from} ORDER BY o.created_at DESC LIMIT ? OFFSET ?`, ...params, limit, offset).map(view),
       };
     },
 

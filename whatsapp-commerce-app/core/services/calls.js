@@ -1,6 +1,6 @@
 import { formatPhone } from '../lib/places.js';
 import { DAY, HOUR, MINUTE, isOpenAt, nextOpening } from '../lib/time.js';
-import { fail, fill, newId, notFound, oneLine } from '../lib/util.js';
+import { fail, fill, lookUp, newId, notFound, oneLine, pageOf } from '../lib/util.js';
 import { callingSettings, readPermission } from '../whatsapp/calling.js';
 
 const OVER = ['missed', 'declined', 'ended', 'failed'];
@@ -351,8 +351,9 @@ export function callService({ db, now, emit, api, settings, alerts, contacts, co
     /** Calls that are ringing or going on now. */
     current: () => db.all("SELECT * FROM calls WHERE status IN ('ringing', 'active') ORDER BY started_at").map(view),
 
-    list({ filter = 'all', q = '', offset = 0, limit = 60 } = {}) {
-      const where = [conversations.visible(), FILTERS[filter] ?? FILTERS.all];
+    list({ filter = 'all', q = '', ...rest } = {}) {
+      const { limit, offset } = pageOf(rest, 60);
+      const where = [conversations.visible(), lookUp(FILTERS, filter) ?? FILTERS.all];
       const params = [];
       if (q.trim()) {
         const text = `%${q.trim().replace(/[%_\\]/g, '\\$&')}%`;
@@ -360,12 +361,11 @@ export function callService({ db, now, emit, api, settings, alerts, contacts, co
         where.push(`(c.name LIKE ? ESCAPE '\\' OR c.profile_name LIKE ? ESCAPE '\\' OR c.username LIKE ? ESCAPE '\\'${digits.length > 2 ? ' OR c.wa_id LIKE ?' : ''})`);
         params.push(text, text, text, ...(digits.length > 2 ? [`%${digits}%`] : []));
       }
-      const size = Math.min(200, Number(limit) || 60);
       const rows = db.all(
         `SELECT k.*, ${OPEN} AS open ${FROM} WHERE ${where.join(' AND ')} ORDER BY k.started_at DESC, k.rowid DESC LIMIT ? OFFSET ?`,
-        ...params, size + 1, Number(offset) || 0,
+        ...params, limit + 1, offset,
       );
-      return { calls: rows.slice(0, size).map((call) => ({ ...view(call), open: Boolean(call.open) })), more: rows.length > size, missed: this.missed() };
+      return { calls: rows.slice(0, limit).map((call) => ({ ...view(call), open: Boolean(call.open) })), more: rows.length > limit, missed: this.missed() };
     },
 
     /** How many customers called, got no answer, and are still waiting. */

@@ -1,4 +1,4 @@
-import { clean, fail, isHttpUrl, oneLine } from '../lib/util.js';
+import { clean, fail, isHttpUrl, listOf, oneLine } from '../lib/util.js';
 
 /** The questions people can tap in a new chat, and what they see after typing a slash. */
 const GREETING = {
@@ -27,7 +27,7 @@ export function profileService({ api, live, practice, settings, media, emit, log
         description: clean(input.description, 512),
         address: clean(input.address, 256),
         email: oneLine(input.email, 128),
-        websites: (input.websites ?? []).map((site) => oneLine(site, 256)).filter(Boolean).slice(0, 2),
+        websites: listOf(input.websites).map((site) => oneLine(site, 256)).filter(Boolean).slice(0, 2),
       };
       if (fields.websites.some((site) => !isHttpUrl(site))) fail('Start the website address with https://');
       if (input.vertical) fields.vertical = input.vertical;

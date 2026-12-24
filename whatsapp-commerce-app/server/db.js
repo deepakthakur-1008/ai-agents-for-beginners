@@ -1,7 +1,13 @@
 import { DatabaseSync } from 'node:sqlite';
+import { fail } from '../core/lib/util.js';
 
-// SQLite has no true/false or undefined.
-const bind = (value) => (value === undefined ? null : typeof value === 'boolean' ? Number(value) : value);
+/** SQLite has no true/false or undefined. A list or an object can only come from a request that makes no sense. */
+function bind(value) {
+  if (value === undefined) return null;
+  if (typeof value === 'boolean') return Number(value);
+  if (value !== null && typeof value === 'object') fail('That could not be read.', { code: 'unreadable' });
+  return value;
+}
 
 export function openDatabase(file) {
   const raw = new DatabaseSync(file);

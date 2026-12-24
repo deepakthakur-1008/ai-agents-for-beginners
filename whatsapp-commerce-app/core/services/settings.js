@@ -2,7 +2,7 @@ import { MODELS } from '../ai/claude.js';
 import { COUNTRIES, country, normalizePhone } from '../lib/places.js';
 import { currencyDigits, isCurrency } from '../lib/money.js';
 import { WEEKDAYS, isTimezone } from '../lib/time.js';
-import { clean, fail, oneLine, parseJson } from '../lib/util.js';
+import { clean, fail, isObject, oneLine, parseJson } from '../lib/util.js';
 
 const weekday = { open: '09:00', close: '18:00' };
 const CLOCK = /^([01]\d|2[0-3]):[0-5]\d$/;
@@ -126,7 +126,6 @@ const RECORDING_LANGUAGES = ['en_US', 'hi', 'es', 'pt_BR', 'fr', 'de', 'it', 'nl
 
 export const FREE_REPLIES = 1000;
 
-const isObject = (value) => value !== null && typeof value === 'object' && !Array.isArray(value);
 
 function merge(base, patch) {
   const out = { ...base };

@@ -1,5 +1,5 @@
 import { formatPhone, normalizePhone } from '../lib/places.js';
-import { clean, fail, newId, notFound, oneLine } from '../lib/util.js';
+import { clean, fail, newId, notFound, oneLine, pageOf, textOf } from '../lib/util.js';
 
 // Practice orders of someone who later became a real customer do not count.
 export const BOUGHT = "o.contact_id = c.id AND o.demo = c.demo AND o.status != 'cancelled'";
@@ -182,7 +182,8 @@ export function contactService(core) {
       return create({ waId, name: oneLine(name, 80) || null, source, practice });
     },
 
-    list({ q = '', filter = 'all', label = '', limit = 50, offset = 0 } = {}) {
+    list({ q = '', filter = 'all', label = '', ...rest } = {}) {
+      const { limit, offset } = pageOf(rest, 50);
       // Once the shop is open, practice customers move out of the way.
       const where = [filter === 'practice' ? 'c.demo = 1' : practising() ? '1 = 1' : 'c.demo = 0'];
       const params = [];
@@ -211,7 +212,7 @@ export function contactService(core) {
            (SELECT id FROM conversations v WHERE v.contact_id = c.id) AS conversation,
            (SELECT last_message_at FROM conversations v WHERE v.contact_id = c.id) AS last
          ${sql} ORDER BY coalesce(last, c.created_at) DESC LIMIT ? OFFSET ?`,
-        ...params, Math.min(200, Number(limit) || 50), Number(offset) || 0,
+        ...params, limit, offset,
       );
       return {
         total,
@@ -326,7 +327,8 @@ export function contactService(core) {
       if (rows.length > 20_000) fail('Import up to 20,000 customers at a time.');
       const result = { added: 0, updated: 0, skipped: [] };
       db.tx(() => {
-        rows.forEach((input, index) => {
+        rows.forEach((line, index) => {
+          const input = line ?? {};
           const waId = normalizePhone(input.phone, settings.get('store').country);
           if (!waId) {
             result.skipped.push({ line: index + 2, phone: oneLine(input.phone, 30) });
@@ -339,7 +341,7 @@ export function contactService(core) {
             'UPDATE contacts SET name = coalesce(?, name), email = coalesce(?, email) WHERE id = ?',
             oneLine(input.name, 80) || null, oneLine(input.email, 160) || null, contact.id,
           );
-          for (const name of String(input.labels ?? '').split(/[,;]/).map((s) => s.trim()).filter(Boolean)) {
+          for (const name of textOf(input.labels).split(/[,;]/).map((s) => s.trim()).filter(Boolean)) {
             db.run('INSERT OR IGNORE INTO contact_labels (contact_id, label_id) VALUES (?, ?)', contact.id, this.addLabel(name).id);
           }
           // An import never brings back someone who asked to stop.

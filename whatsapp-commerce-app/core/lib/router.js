@@ -1,4 +1,4 @@
-import { AppError, fail } from './util.js';
+import { AppError, fail, isObject } from './util.js';
 
 const MINUTE = 60_000;
 
@@ -45,6 +45,7 @@ export function createRouter(routes, { now, log }) {
       if (route.who !== 'public' && !user) fail('Please sign in.', { status: 401, code: 'signed_out' });
       if (route.who === 'owner' && user.role !== 'owner') fail('Only an owner can do this.', { status: 403, code: 'owner_only' });
       if (route.limit) limiter(`${route.path}|${ip}`, ...route.limit);
+      if (body && !isObject(body)) fail('That could not be read.', { code: 'unreadable' });
       const params = Object.fromEntries(Object.entries(path.match(route.pattern).groups ?? {}).map(([k, v]) => [k, readable(v)]));
       const data = await route.handler({ params, query, body: body ?? {}, user, token, local });
       return { status: 200, data: data ?? { ok: true } };

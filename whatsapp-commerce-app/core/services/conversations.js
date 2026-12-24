@@ -1,5 +1,5 @@
 import { DAY, HOUR } from '../lib/time.js';
-import { clip, fail, newId, notFound, parseJson } from '../lib/util.js';
+import { clip, fail, lookUp, newId, notFound, pageOf, parseJson } from '../lib/util.js';
 import { previewText } from '../whatsapp/message.js';
 
 export function conversationService({ db, now, emit, contacts, settings, api, media, log }) {
@@ -126,10 +126,11 @@ export function conversationService({ db, now, emit, contacts, settings, api, me
     missed,
     filesIn,
 
-    list({ filter = 'all', label = '', q = '', limit = 60, offset = 0 }, user) {
+    list({ filter = 'all', label = '', q = '', ...rest }, user) {
+      const { limit, offset } = pageOf(rest, 60);
       const search = q.trim();
       // A search looks everywhere, also in the archive.
-      const where = [search ? '1 = 1' : (FILTERS[filter] ?? FILTERS.all), 'v.last_message_at IS NOT NULL', visible()];
+      const where = [search ? '1 = 1' : (lookUp(FILTERS, filter) ?? FILTERS.all), 'v.last_message_at IS NOT NULL', visible()];
       const params = filter === 'mine' && !search ? [user.id] : [];
       if (label) {
         where.push('EXISTS (SELECT 1 FROM contact_labels cl WHERE cl.contact_id = v.contact_id AND cl.label_id = ?)');
@@ -146,7 +147,7 @@ export function conversationService({ db, now, emit, contacts, settings, api, me
       const rows = db.all(
         `SELECT v.* FROM conversations v JOIN contacts c ON c.id = v.contact_id WHERE ${where.join(' AND ')}
          ORDER BY v.pinned DESC, v.last_message_at DESC LIMIT ? OFFSET ?`,
-        ...params, Math.min(200, Number(limit) || 60), Number(offset) || 0,
+        ...params, limit, offset,
       );
       return rows.map(view);
     },

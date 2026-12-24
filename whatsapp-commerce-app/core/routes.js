@@ -1,6 +1,6 @@
 import { COUNTRIES, formatPhone, normalizePhone } from './lib/places.js';
 import { createRouter } from './lib/router.js';
-import { clean, fail, newId, notFound, oneLine } from './lib/util.js';
+import { clean, fail, isObject, listOf, newId, notFound, oneLine, textOf } from './lib/util.js';
 import { sameText } from './services/payments.js';
 import { clearPractice, forgetSampleTexts, loadSample, preparePractice, sampleTexts } from './sample.js';
 import { STARTER_REPLIES, STARTER_RULES } from './starters.js';
@@ -279,22 +279,25 @@ export function createRoutes(core) {
 
   /** Fills in what the browser leaves out, such as the ID behind each button. */
   function compose(message) {
-    if (!message || typeof message !== 'object') fail('Write a message first.');
-    if (message.type === 'buttons') return { ...message, buttons: (message.buttons ?? []).map((b) => ({ id: b.id || newId('btn'), title: oneLine(b.title, 60) })) };
+    if (!isObject(message)) fail('Write a message first.');
+    const inside = (list) => listOf(list).filter(isObject);
+    for (const typed of ['text', 'caption', 'footer', 'button', 'label', 'name', 'address', 'filename']) if (typed in message) message[typed] = textOf(message[typed]);
+    if (message.type === 'buttons') return { ...message, buttons: inside(message.buttons).map((b) => ({ id: textOf(b.id) || newId('btn'), title: oneLine(b.title, 60) })) };
     if (message.type === 'list') {
-      return { ...message, sections: (message.sections ?? []).map((s) => ({ ...s, rows: (s.rows ?? []).map((r) => ({ ...r, id: r.id || newId('row') })) })) };
+      const row = (r) => ({ id: textOf(r.id) || newId('row'), title: textOf(r.title), ...(r.description && { description: textOf(r.description) }) });
+      return { ...message, sections: inside(message.sections).map((s) => ({ ...(s.title && { title: textOf(s.title) }), rows: inside(s.rows).map(row) })) };
     }
     if (message.type === 'contacts') {
       const { country } = settings.get('store');
       const phone = (written) => formatPhone(normalizePhone(written, country) ?? fail('That phone number does not look right. Please check it, and add the country code.'));
-      return { ...message, contacts: (message.contacts ?? []).map((person) => ({ ...person, phone: phone(person.phone) })) };
+      return { ...message, contacts: inside(message.contacts).map((person) => ({ ...person, name: oneLine(person.name, 120), phone: phone(person.phone) })) };
     }
     if (message.type === 'template') fail('Choose the template from the list.');
     return message;
   }
 
   function shareProducts({ ids = [], native = false, text = '' }, rehearsal) {
-    const rows = ids.slice(0, 10).map((id) => products.row(id));
+    const rows = listOf(ids).slice(0, 10).map((id) => products.row(id));
     if (!rows.length) fail('Choose a product.');
     if (!rows.every((row) => products.isForSale(row, rehearsal))) fail('This customer cannot buy one of these products. It is hidden, or a sample for practising.');
     const list = rows.map((row) => products.view(row));

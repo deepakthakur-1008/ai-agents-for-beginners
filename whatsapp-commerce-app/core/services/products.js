@@ -1,5 +1,5 @@
 import { readPrice, toMajor } from '../lib/money.js';
-import { clean, fail, newId, notFound, oneLine, parseJson, slugify } from '../lib/util.js';
+import { clean, fail, listOf, newId, notFound, oneLine, pageOf, parseJson, slugify } from '../lib/util.js';
 
 /** Sample products are there to practise with. Real customers never see or buy them. */
 export function productService({ db, now, emit, settings, publicUrl, practising }) {
@@ -33,7 +33,7 @@ export function productService({ db, now, emit, settings, publicUrl, practising 
   function readOptions(options) {
     if (!options) return null;
     const name = oneLine(options.name, 20);
-    const values = [...new Set((options.values ?? []).map((v) => oneLine(v, 24)).filter(Boolean))].slice(0, 10);
+    const values = [...new Set(listOf(options.values).map((v) => oneLine(v, 24)).filter(Boolean))].slice(0, 10);
     if (!values.length) return null;
     if (!name) fail('Give the choices a name, such as Size or Colour.');
     if (values.length < 2) fail('Add at least two choices, or remove them.');
@@ -73,7 +73,7 @@ export function productService({ db, now, emit, settings, publicUrl, practising 
     bySku: (sku) => db.get('SELECT * FROM products WHERE sku = ?', sku),
     bySlug: (slug) => db.get('SELECT * FROM products WHERE slug = ?', slug),
 
-    list({ q = '', category = '', all = false, limit = 5000, practice = practising() } = {}) {
+    list({ q = '', category = '', all = false, limit, practice = practising() } = {}) {
       const where = [all ? '1 = 1' : 'active = 1', all || practice ? '1 = 1' : 'demo = 0'];
       const params = [];
       if (q.trim()) {
@@ -86,7 +86,7 @@ export function productService({ db, now, emit, settings, publicUrl, practising 
         params.push(category);
       }
       return db
-        .all(`SELECT * FROM products WHERE ${where.join(' AND ')} ORDER BY sort, created_at DESC LIMIT ?`, ...params, limit)
+        .all(`SELECT * FROM products WHERE ${where.join(' AND ')} ORDER BY sort, created_at DESC LIMIT ?`, ...params, pageOf({ limit }, 5000, 5000).limit)
         .map(view);
     },
 

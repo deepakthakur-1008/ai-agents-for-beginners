@@ -152,7 +152,8 @@ export function createApp({ core, address, files, distDir, proxies = { count: 0,
     const { status, data } = await core.handle({
       method: request.method,
       path: request.path,
-      query: request.query,
+      // The same name twice makes a list. The last one counts.
+      query: Object.fromEntries(Object.entries(request.query).map(([name, value]) => [name, [value].flat().at(-1)])),
       body: request.body,
       user: request.person,
       token: request.token,

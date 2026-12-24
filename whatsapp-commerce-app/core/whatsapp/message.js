@@ -2,7 +2,7 @@
  * Messages inside the app are plain objects such as { type: 'buttons', text, buttons }.
  * This file checks them, describes them in one line, and turns them into what Meta expects.
  */
-import { fail, isHttpUrl } from '../lib/util.js';
+import { fail, isHttpUrl, lookUp, textOf } from '../lib/util.js';
 import { LIMITS } from './limits.js';
 
 const length = (value) => [...String(value ?? '')].length;
@@ -12,7 +12,7 @@ function limit(value, max, what) {
 }
 
 function required(value, what) {
-  if (!String(value ?? '').trim()) fail(`${what} is missing.`);
+  if (!textOf(value).trim()) fail(`${what} is missing.`);
 }
 
 function checkFrame({ header, text, footer }) {
@@ -99,7 +99,7 @@ const CHECKS = {
 };
 
 export function checkMessage(message) {
-  const check = CHECKS[message?.type];
+  const check = lookUp(CHECKS, message?.type);
   if (!check) fail('That kind of message cannot be sent.');
   check(message);
   return message;

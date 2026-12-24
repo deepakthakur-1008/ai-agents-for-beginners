@@ -1,3 +1,5 @@
+import { textOf } from './util.js';
+
 /** Countries offered in setup: dial code, currency, and a usual time zone. */
 export const COUNTRIES = [
   ['IN', 'India', '91', 'INR', 'Asia/Kolkata'],
@@ -64,7 +66,7 @@ export const isShortened = (text) => /^\d([.,]\d+)?e\+?\d+$/i.test(String(text).
  * Returns null when it cannot be a phone number.
  */
 export function normalizePhone(input, countryCode = 'IN') {
-  const text = String(input ?? '').trim();
+  const text = textOf(input).trim();
   if (isShortened(text)) return null;
   let digits = text.replace(/\D/g, '');
   const place = country(countryCode);

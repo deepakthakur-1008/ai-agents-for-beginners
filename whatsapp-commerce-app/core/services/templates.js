@@ -1,6 +1,6 @@
 import { normalizePhone } from '../lib/places.js';
 import { STARTER_TEMPLATES } from '../starters.js';
-import { clean, clip, fail, isHttpUrl, newId, notFound, oneLine, parseJson, slugify } from '../lib/util.js';
+import { clean, clip, fail, isHttpUrl, isObject, listOf, newId, notFound, oneLine, parseJson, slugify } from '../lib/util.js';
 import { LIMITS } from '../whatsapp/limits.js';
 
 const PLACEHOLDER = /\{\{\s*(\w+)\s*\}\}/g;
@@ -209,8 +209,9 @@ export function templateService({ db, now, emit, api, settings, publicUrl, media
     });
     if (input.footer) components.push({ type: 'FOOTER', text: oneLine(input.footer, LIMITS.footer) });
     if (input.callRequest) return [...components, { type: 'call_permission_request' }];
-    if ((input.buttons ?? []).filter((b) => b.type === 'VOICE_CALL').length > 1) fail('A template can have one call button.');
-    const buttons = (input.buttons ?? []).slice(0, 10).map((button) => {
+    const wanted = listOf(input.buttons).filter(isObject).slice(0, 10);
+    if (wanted.filter((b) => b.type === 'VOICE_CALL').length > 1) fail('A template can have one call button.');
+    const buttons = wanted.map((button) => {
       const title = oneLine(button.title, button.type === 'VOICE_CALL' ? LIMITS.button : 25) || fail('Each button needs a label.');
       if (button.type === 'URL') {
         if (!isHttpUrl(button.url)) fail(`The link for “${title}” must start with https://`);
