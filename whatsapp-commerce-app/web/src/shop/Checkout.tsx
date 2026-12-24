@@ -2,7 +2,7 @@ import { useQueryClient } from '@tanstack/react-query';
 import { ShoppingCart } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
 import { Link, useLocation } from 'wouter';
-import { ApiError, post } from '../lib/api';
+import { ApiError, newKey, post } from '../lib/api';
 import { money } from '../lib/format';
 import { useDebounced } from '../lib/hooks';
 import { Button, CheckBox, Empty, Field, Input, Pending, TextArea, useAction } from '../ui/kit';
@@ -57,13 +57,15 @@ export function Checkout() {
 
   const order = async (proof: string) => {
     const { name, phone, line, city, region: state, postal: code, note, marketing } = form;
-    const { token } = await post<{ token: string }>('/shop/orders', {
-      name, phone, marketing, note, items: cart.items, coupon: quote?.coupon?.code, total: quote?.total, address: { line, city, region: state, postal: code }, paymentMethod: method, cartCode: cart.code || undefined, pass: proof || undefined,
+    const attempt = cart.attempt ?? newKey();
+    cart.update({ attempt });
+    const { token, again } = await post<{ token: string; again?: boolean }>('/shop/orders', {
+      attempt, name, phone, marketing, note, items: cart.items, coupon: quote?.coupon?.code, total: quote?.total, address: { line, city, region: state, postal: code }, paymentMethod: method, cartCode: cart.code || undefined, pass: proof || undefined,
     });
     remember(token);
     draft = { ...draft, note: '' };
-    if (PAYS_ONLINE.includes(method)) location.href = `/pay/${token}`;
-    else go(`/order/${token}`, { replace: true, state: { placed: true } });
+    if (PAYS_ONLINE.includes(method) && !again) location.href = `/pay/${token}`;
+    else go(`/order/${token}`, { replace: true, state: { placed: true, again } });
     cart.clear();
     void client.invalidateQueries({ queryKey: ['products'] });
   };

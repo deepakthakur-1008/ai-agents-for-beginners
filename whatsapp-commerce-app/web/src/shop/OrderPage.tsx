@@ -24,7 +24,7 @@ function headline(order: ShopOrderPage, placed: boolean) {
 
 export function OrderPage({ token }: { token: string }) {
   const [asked] = useState(() => new URLSearchParams(location.search));
-  const [placed] = useState(() => Boolean(history.state?.placed));
+  const [{ placed = false, again = false }] = useState(() => (history.state ?? {}) as { placed?: boolean; again?: boolean });
   const backFromPaying = asked.has('paid') || asked.get('razorpay_payment_link_status') === 'paid';
   const found = useQuery({
     queryKey: ['order', token],
@@ -52,6 +52,7 @@ export function OrderPage({ token }: { token: string }) {
         <p className="muted">Order {order.label}, {moment(order.createdAt)}</p>
         <h1>{checking ? 'We are checking your payment' : title}</h1>
         <p>{checking ? `This takes a few seconds.${order.tellsPaid ? ' You can also close this page: we will tell you on WhatsApp when it is done.' : ''}` : text}</p>
+        {again && <p className="tag-note">Your order had already reached us when you tried again, so it was placed only once. If you changed something in between, please tell us.</p>}
         {order.practice && <p className="tag-note">This is a practice order. Nothing will be sent or charged.</p>}
         {order.status === 'shipped' && order.trackingUrl && <a className="btn primary" href={order.trackingUrl} target="_blank" rel="noopener noreferrer"><ExternalLink aria-hidden /><span>Follow the delivery</span></a>}
       </header>

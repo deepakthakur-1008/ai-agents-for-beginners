@@ -124,6 +124,8 @@ export function createRoutes(core) {
     ['POST', '/shop/code', 'public', ({ body }) => codes.send(body.phone), [6, 30]],
     ['POST', '/shop/code/check', 'public', ({ body }) => codes.check(body.phone, body.code), [20, 30]],
     ['POST', '/shop/orders', 'public', async ({ body }) => {
+      const placed = orders.byAttempt(body.attempt);
+      if (placed) return { token: placed.token, again: true };
       const { status, verifyPhone } = settings.get('store');
       if (status === 'paused') fail('We are taking a short break and cannot take orders right now. Please come back soon.', { status: 409, code: 'paused' });
       const contact = orders.shopper(body);
@@ -139,6 +141,7 @@ export function createRoutes(core) {
         note: body.note,
         paymentMethod: body.paymentMethod,
         source: 'website',
+        attempt: body.attempt,
         cartId: cart?.status === 'open' ? cart.id : undefined,
         practice: practising(),
       });

@@ -1,7 +1,7 @@
 import { CircleDot, CircleStop, Mic, MicOff, Phone, PhoneCall, PhoneOff } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
 import { Link, useLocation } from 'wouter';
-import { get, mediaUrl, post } from '../lib/api';
+import { get, mediaUrl, post, sendOnce } from '../lib/api';
 import { firstName, moment, seconds } from '../lib/format';
 import { useNow, useStored } from '../lib/hooks';
 import { useLive } from '../lib/live';
@@ -296,11 +296,11 @@ function CallDialog({ chatId, name, onCall, onClose }: Target & { onCall: () => 
   const [text, setText] = useState('May we call you about your order?');
   const first = firstName(name);
   const [askThem, asking] = useAction(async () => {
-    await post(`/conversations/${chatId}/ask-call`, { text });
+    await sendOnce(`/conversations/${chatId}/ask-call`, { text });
     onClose();
   }, `Sent. You can call as soon as ${first} agrees.`);
   const [sendButton, sending] = useAction(async () => {
-    await post(`/conversations/${chatId}/messages`, { message: { type: 'call_button', text: 'Would you like to talk? Tap below to call us on WhatsApp. It is free.', label: 'Call now' } });
+    await sendOnce(`/conversations/${chatId}/messages`, { message: { type: 'call_button', text: 'Would you like to talk? Tap below to call us on WhatsApp. It is free.', label: 'Call now' } });
     onClose();
   }, `Sent. ${first} can call you with one tap.`);
 

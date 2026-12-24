@@ -5,7 +5,7 @@ import { useEffect, useRef, useState, type ClipboardEvent, type KeyboardEvent } 
 import { Link } from 'wouter';
 import { TypeIcon } from '../../chat/Bubble';
 import { Recording } from '../../chat/Recording';
-import { post, upload } from '../../lib/api';
+import { post, sendOnce, upload } from '../../lib/api';
 import { firstName, waLink } from '../../lib/format';
 import { useMedia, useNow } from '../../lib/hooks';
 import { recordVoice, type Recorder } from '../../lib/media';
@@ -120,17 +120,21 @@ export function Composer({ chat, newest, replyTo, onReply }: { chat: Conversatio
     answering.current = null;
     onReply(null);
     try {
-      await post(`/conversations/${id}/${path}`, { ...body, replyTo: target?.id });
+      await sendOnce(`/conversations/${id}/${path}`, { ...body, replyTo: target?.id });
     } catch (error) {
       if (target) onReply(target);
       throw error;
     }
   };
   const deliver = (message: Record<string, unknown>) => answer('messages', { message });
-  const deliverText = async (body: string, cards: Attached) => {
-    const apart = !cards.length || body.length > WITH_PRODUCTS;
-    if (apart && body) await deliver({ type: 'text', text: body });
-    if (cards.length) await answer('products', { ids: cards.map((p) => p.id), text: apart ? '' : body });
+  /** What has gone out leaves `left`, so only the rest comes back when something goes wrong. */
+  const deliverText = async (left: { text: string; products: Attached }) => {
+    const apart = !left.products.length || left.text.length > WITH_PRODUCTS;
+    if (apart && left.text) {
+      await deliver({ type: 'text', text: left.text });
+      left.text = '';
+    }
+    if (left.products.length) await answer('products', { ids: left.products.map((p) => p.id), text: left.text });
   };
 
   const send = async () => {
@@ -138,13 +142,14 @@ export function Composer({ chat, newest, replyTo, onReply }: { chat: Conversatio
     if (!body && !products.length) return;
     // A note leaves the products for the customer where they are.
     setDraft(note ? { text: '', products } : EMPTY);
+    const left = { text: body, products };
     try {
       if (note) await post(`/conversations/${id}/notes`, { text: body });
-      else await deliverText(body, products);
+      else await deliverText(left);
     } catch (error) {
       // It comes back in front of whatever was typed in the meantime, also when another chat is open by now.
       const now = drafts.get(id) ?? EMPTY;
-      const all = { text: [body, now.text].filter(Boolean).join('\n'), products: products.length ? products : now.products };
+      const all = { text: [left.text, now.text].filter(Boolean).join('\n'), products: products.length ? products : now.products };
       drafts.set(id, all);
       setDraft(all);
       toastError(error);
@@ -157,10 +162,12 @@ export function Composer({ chat, newest, replyTo, onReply }: { chat: Conversatio
     // What was typed were the notes for it.
     if (text.trim() === suggestion.draft) setText('');
     ai.close();
+    const left = { text: suggestion.reply, products: suggestion.products };
     try {
-      await deliverText(suggestion.reply, suggestion.products);
+      await deliverText(left);
     } catch (error) {
-      ai.putBack(suggestion);
+      if (left.text) ai.putBack(suggestion);
+      else setDraft({ text: '', products: left.products });
       toastError(error);
     }
   };
@@ -172,13 +179,14 @@ export function Composer({ chat, newest, replyTo, onReply }: { chat: Conversatio
   };
 
   /** Nobody wants to say it all again, so a recording is kept until it has gone out or been thrown away. */
-  const sendVoice = async (sound: Blob): Promise<void> => {
+  const sendVoice = async (sound: Blob, uploaded?: string): Promise<void> => {
+    let media = uploaded;
     try {
-      const { id: media } = await upload(sound, { purpose: 'voice', filename: 'voice.ogg' });
+      media ??= (await upload(sound, { purpose: 'voice', filename: 'voice.ogg' })).id;
       await deliver({ type: 'audio', media, voice: true });
     } catch (error) {
       const again = await ask({ title: 'Your voice message was not sent', text: error instanceof Error ? error.message : undefined, action: 'Try again', keep: 'Throw it away' });
-      if (again) await sendVoice(sound);
+      if (again) await sendVoice(sound, media);
     }
   };
 

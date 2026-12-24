@@ -1,6 +1,6 @@
 import { BellRing, ShoppingCart } from 'lucide-react';
 import { Link } from 'wouter';
-import { post } from '../lib/api';
+import { sendOnce } from '../lib/api';
 import { listTime, money } from '../lib/format';
 import type { LeftCart } from '../lib/types';
 import { Button, Empty, Pending, toast, useAction } from '../ui/kit';
@@ -20,7 +20,7 @@ export function LeftCarts() {
 function Row({ cart, onDone }: { cart: LeftCart; onDone: () => void }) {
   const { contact, items, total, currency, updatedAt, remindedAt, ownWhatsApp } = cart;
   const [remind, busy] = useAction(async (byHand: boolean) => {
-    await post(`/carts/${cart.id}/remind`, { byHand });
+    await sendOnce(`/carts/${cart.id}/remind`, { byHand });
     if (!byHand) toast('Reminder sent');
     onDone();
   });

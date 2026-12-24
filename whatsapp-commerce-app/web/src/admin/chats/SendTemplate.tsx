@@ -2,7 +2,7 @@ import { ArrowUp, FileType2, Images } from 'lucide-react';
 import { useRef, useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { Link } from 'wouter';
-import { mediaUrl, post } from '../../lib/api';
+import { mediaUrl, post, sendOnce } from '../../lib/api';
 import { firstName, money } from '../../lib/format';
 import { useDebounced } from '../../lib/hooks';
 import { uploadFile } from '../../lib/media';
@@ -108,7 +108,7 @@ function FillTemplate({ template, chat, orders, onBack, onClose }: PanelProps & 
     if (needsPhoto(template) && !photo) throw new Error('Choose a photo.');
     const empty = asked.find((v) => !values[v.key]?.trim());
     if (empty) throw new Error(`Fill in “${empty.label}”.`);
-    const sent = await post<Message>(`/conversations/${chat.id}/template`, { templateId: template.id, values, headerMedia: photo || undefined });
+    const sent = await sendOnce<Message>(`/conversations/${chat.id}/template`, { templateId: template.id, values, headerMedia: photo || undefined });
     if (sent.status !== 'failed') toast('Template sent');
     onClose();
   });

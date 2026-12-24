@@ -1,7 +1,7 @@
 import { useQuery } from '@tanstack/react-query';
 import { ArrowUp, Check, Minus, Plus, ShoppingBag } from 'lucide-react';
 import { useState } from 'react';
-import { get, mediaUrl, post } from '../../lib/api';
+import { get, mediaUrl, post, sendOnce } from '../../lib/api';
 import { firstName, money, plural } from '../../lib/format';
 import { useDebounced } from '../../lib/hooks';
 import type { Order, Product, Quote } from '../../lib/types';
@@ -33,7 +33,7 @@ export function SendProducts({ chat, onClose }: PanelProps) {
   const { query, list } = useOffered(chat, q);
   const toggle = (id: string) => setChosen(chosen.includes(id) ? chosen.filter((c) => c !== id) : chosen.length < 10 ? [...chosen, id] : (toast('Send up to 10 products at a time.', 'bad'), chosen));
   const [send, busy] = useAction(async () => {
-    await post(`/conversations/${chat.id}/products`, { ids: chosen, native });
+    await sendOnce(`/conversations/${chat.id}/products`, { ids: chosen, native });
     onClose();
   });
   return (
@@ -86,7 +86,7 @@ export function CreateOrder({ chat, onClose, onDone }: PanelProps & { onDone?: (
   const [create, busy] = useAction(async () => {
     if (!items.length) throw new Error('Add a product first.');
     if (form.address.trim().length < 8) throw new Error('Add the delivery address.');
-    const order = await post<Order>(`/conversations/${chat.id}/orders`, { items, coupon, total: quote?.total, note: form.note, paymentMethod: method, address: { text: form.address, name: contact.name } });
+    const order = await sendOnce<Order>(`/conversations/${chat.id}/orders`, { items, coupon, total: quote?.total, note: form.note, paymentMethod: method, address: { text: form.address, name: contact.name } });
     toast(`Order ${order.label} created`);
     onDone?.(order);
     onClose();

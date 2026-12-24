@@ -2,7 +2,7 @@ import { useQuery } from '@tanstack/react-query';
 import { Clock, FileType2, Send, UsersRound } from 'lucide-react';
 import { useState } from 'react';
 import { Link } from 'wouter';
-import { post } from '../../lib/api';
+import { newKey, post } from '../../lib/api';
 import { count, dateTime, plural } from '../../lib/format';
 import { useDebounced } from '../../lib/hooks';
 import type { Campaign, Template } from '../../lib/types';
@@ -58,6 +58,7 @@ export function NewBroadcast({ onClose, onDone }: { onClose: () => void; onDone:
     placeholderData: (before) => before,
   });
 
+  const [key] = useState(newKey);
   const [send, busy] = useAction(async () => {
     const empty = asked.find((v) => !values[v.key]?.trim());
     if (empty) throw new Error(`Fill in “${empty.label}”.`);
@@ -77,7 +78,7 @@ export function NewBroadcast({ onClose, onDone }: { onClose: () => void; onDone:
       variables: { ...values, ...(photo && { headerMedia: photo }) },
       audience,
       scheduledAt: at,
-    });
+    }, key);
     toast(later ? 'Scheduled' : 'Sending now');
     onDone(campaign);
   });

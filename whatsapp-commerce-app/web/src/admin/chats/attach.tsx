@@ -2,7 +2,7 @@ import { ArrowUp, FileText, LocateFixed, Trash2 } from 'lucide-react';
 import { useEffect, useMemo, useState } from 'react';
 import { fileSize, firstName } from '../../lib/format';
 import { isPicture, uploadFile } from '../../lib/media';
-import type { ConversationDetails } from '../../lib/types';
+import type { ConversationDetails, Uploaded } from '../../lib/types';
 import { Button, Dialog, Field, IconButton, Input, TextArea, toastError, useAction } from '../../ui/kit';
 import { useMe } from '../data';
 
@@ -12,18 +12,21 @@ export interface PanelProps { chat: ConversationDetails; onClose: () => void }
 // ---- Photos, videos and files
 
 const MOST = 20;
+interface Item { file: File; caption: string; saved?: Uploaded }
 
 export function SendFiles({ files, chat, deliver, onClose }: { files: File[]; chat: ConversationDetails; deliver: Deliver; onClose: () => void }) {
-  const [list, setList] = useState(() => files.slice(0, MOST).map((file) => ({ file, caption: '' })));
+  const [list, setList] = useState<Item[]>(() => files.slice(0, MOST).map((file) => ({ file, caption: '' })));
   const [sending, setSending] = useState(0);
   const previews = useMemo(() => new Map(files.map((file) => [file, isPicture(file) || file.type.startsWith('video/') ? URL.createObjectURL(file) : null])), [files]);
   useEffect(() => () => previews.forEach((url) => url && URL.revokeObjectURL(url)), [previews]);
 
   const send = async () => {
-    for (const [index, { file, caption }] of list.entries()) {
+    for (const [index, item] of list.entries()) {
+      const { file, caption } = item;
       setSending(index + 1);
       try {
-        const saved = await uploadFile(file);
+        // Whoever has to try again does not have to upload it again.
+        const saved = (item.saved ??= await uploadFile(file));
         await deliver({
           type: saved.kind,
           media: saved.id,

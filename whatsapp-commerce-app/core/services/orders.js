@@ -1,7 +1,7 @@
 import { formatMoney } from '../lib/money.js';
 import { formatPhone, normalizePhone } from '../lib/places.js';
 import { HOUR } from '../lib/time.js';
-import { clean, clip, fail, isHttpUrl, newId, newToken, notFound, oneLine, pageOf, parseJson } from '../lib/util.js';
+import { clean, clip, fail, isHttpUrl, isKey, newId, newToken, notFound, oneLine, pageOf, parseJson } from '../lib/util.js';
 
 const STATUSES = ['new', 'confirmed', 'packed', 'shipped', 'delivered', 'cancelled'];
 
@@ -198,6 +198,8 @@ export function orderService({ db, now, emit, settings, api, practising, contact
     deliveryText,
 
     byToken: (token) => db.get('SELECT * FROM orders WHERE token = ?', String(token)),
+    /** A cart on the website keeps one key, so that trying again after the connection dropped does not order twice. */
+    byAttempt: (key) => (isKey(key) ? db.get("SELECT * FROM orders WHERE attempt = ? AND status <> 'cancelled'", key) : undefined),
     latestFor: (contactId, limit = 5, { practice = Boolean(contacts.row(contactId).demo) } = {}) =>
       db.all('SELECT * FROM orders WHERE contact_id = ? AND demo = ? ORDER BY created_at DESC LIMIT ?', contactId, practice, limit),
     history: (id) => db.all('SELECT kind, detail, by, created_at AS at FROM order_events WHERE order_id = ? ORDER BY id', id),
@@ -245,7 +247,7 @@ export function orderService({ db, now, emit, settings, api, practising, contact
     },
 
     /** Places an order. Prices and stock are checked again here, whatever the browser says. `total` is what the customer was shown. */
-    async create({ contactId, items, coupon, total, address, note, paymentMethod, source, cartId, practice = false, by = null }) {
+    async create({ contactId, items, coupon, total, address, note, paymentMethod, source, attempt, cartId, practice = false, by = null }) {
       const demo = practice || Boolean(contacts.row(contactId).demo);
       const quote = carts.quote({ items, coupon, practice: demo });
       if (!quote.lines.length) fail('Your cart is empty.');
@@ -266,11 +268,11 @@ export function orderService({ db, now, emit, settings, api, practising, contact
         const cod = paymentMethod === 'cod';
         db.run(
           `INSERT INTO orders (id, number, token, contact_id, status, payment_method, payment_status, items, subtotal, discount, coupon, shipping, tax, total,
-             currency, address, note, source, demo, created_at, updated_at)
-           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+             currency, address, note, source, attempt, demo, created_at, updated_at)
+           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
           id, number, newToken(24), contactId, cod ? 'confirmed' : 'new', paymentMethod, cod ? 'cod' : 'pending', JSON.stringify(quote.lines),
           quote.subtotal, quote.discount, quote.coupon?.code ?? null, quote.shipping, quote.tax, quote.total, quote.currency, JSON.stringify(where),
-          clean(note, 500) || null, source, demo, now(), now(),
+          clean(note, 500) || null, source, isKey(attempt) ? attempt : null, demo, now(), now(),
         );
         log(id, 'new', null, by);
         if (cod) log(id, 'confirmed', null, by);

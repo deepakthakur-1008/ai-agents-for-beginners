@@ -138,9 +138,10 @@ const MIGRATIONS = [
     discount INTEGER NOT NULL DEFAULT 0, coupon TEXT, shipping INTEGER NOT NULL DEFAULT 0,
     tax INTEGER NOT NULL DEFAULT 0, total INTEGER NOT NULL, currency TEXT NOT NULL,
     address TEXT, note TEXT, courier TEXT, tracking_number TEXT, tracking_url TEXT,
-    source TEXT NOT NULL, rating INTEGER, demo INTEGER NOT NULL DEFAULT 0, created_at INTEGER NOT NULL, updated_at INTEGER NOT NULL
+    source TEXT NOT NULL, attempt TEXT, rating INTEGER, demo INTEGER NOT NULL DEFAULT 0, created_at INTEGER NOT NULL, updated_at INTEGER NOT NULL
   );
   CREATE INDEX orders_recent ON orders(created_at DESC);
+  CREATE INDEX orders_attempt ON orders(attempt) WHERE attempt IS NOT NULL;
   CREATE INDEX orders_contact ON orders(contact_id);
   CREATE TABLE order_events (
     id INTEGER PRIMARY KEY AUTOINCREMENT, order_id TEXT NOT NULL REFERENCES orders(id) ON DELETE CASCADE,

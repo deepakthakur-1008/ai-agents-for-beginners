@@ -2,7 +2,7 @@ import { useQueryClient } from '@tanstack/react-query';
 import { ChevronDown, Copy, CornerUpLeft, Download, Forward, GraduationCap, Info, Plus, Star, StarOff, Trash2 } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
 import { QUICK_REACTIONS } from '../../chat/emoji';
-import { mediaUrl, post, remove } from '../../lib/api';
+import { mediaUrl, post, remove, sendOnce } from '../../lib/api';
 import { dateTime } from '../../lib/format';
 import { useDebounced } from '../../lib/hooks';
 import type { ConversationDetails, Message } from '../../lib/types';
@@ -171,7 +171,7 @@ function ForwardDialog({ message, onClose }: { message: Message; onClose: () => 
   const chats = search ? found : recent;
   const shown = (chats.data?.conversations ?? []).filter((c) => (c.windowEndsAt ?? 0) > now && !c.contact.blocked && c.contact.practice !== connected);
   const [send, busy] = useAction(async () => {
-    const results = await post<Message[]>(`/messages/${message.id}/forward`, { to: [...chosen.keys()] });
+    const results = await sendOnce<Message[]>(`/messages/${message.id}/forward`, { to: [...chosen.keys()] });
     const failed = results.filter((m) => m.status === 'failed');
     if (failed.length) toast(`${failed.length === results.length ? 'It was not forwarded.' : `${failed.length} of ${results.length} could not be sent.`} ${failed[0]!.error?.message ?? ''}`, 'bad');
     else toast('Forwarded');

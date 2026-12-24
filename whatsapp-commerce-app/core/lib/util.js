@@ -70,6 +70,9 @@ export const textOf = (value) => (typeof value === 'object' ? '' : String(value 
 /** Finds something by a name from outside, but not what every object has, such as "constructor". */
 export const lookUp = (table, name) => (typeof name === 'string' && Object.hasOwn(table, name) ? table[name] : undefined);
 
+/** Made by a browser, for one order or one thing to send. */
+export const isKey = (value) => typeof value === 'string' && /^\w{20,64}$/.test(value);
+
 /** Which part of a long list was asked for. */
 export function pageOf({ limit, offset }, usual, most = 200) {
   const size = Math.trunc(Number(limit));

@@ -14,7 +14,7 @@ export function SavedCart({ code }: { code: string }) {
   const [params] = useSearchParams();
   useEffect(() => {
     get<{ code: string; coupon: string | null; items: Item[] }>(`/shop/cart/${encodeURIComponent(code)}`)
-      .then(({ items, coupon, ...saved }) => update({ code: saved.code, items, coupon: params.get('code')?.toUpperCase() ?? coupon ?? '' }))
+      .then(({ items, coupon, ...saved }) => update({ code: saved.code, items, coupon: params.get('code')?.toUpperCase() ?? coupon ?? '', attempt: undefined }))
       .catch((error) => toastError(error instanceof ApiError && error.status === 404 ? new Error('That cart is no longer saved. You may have ordered it already.') : error))
       .finally(() => go('/cart', { replace: true }));
   }, [code]);

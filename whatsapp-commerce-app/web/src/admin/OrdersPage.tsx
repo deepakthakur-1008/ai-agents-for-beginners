@@ -4,7 +4,7 @@ import {
 } from 'lucide-react';
 import { useEffect, useState } from 'react';
 import { Link, useLocation, useSearch } from 'wouter';
-import { get, patch, post } from '../lib/api';
+import { get, patch, sendOnce } from '../lib/api';
 import { count, dateTime, fullDate, listTime, money } from '../lib/format';
 import { useDebounced, useMedia } from '../lib/hooks';
 import type { ConversationDetails, Order, OrderStatus } from '../lib/types';
@@ -116,14 +116,14 @@ function OrderDetails({ id, onClose }: { id: string; onClose: () => void }) {
   const canTell = connected || Boolean(order?.practice);
   const tells = (step: string) => Boolean(order?.tells?.includes(step));
   const [change, busy] = useAction(async (path: string, step: string, done: string, more: Record<string, unknown> = {}) => {
-    const { sent } = await post<{ sent: { status: string } | null }>(`/orders/${id}/${path}`, { tell: wantsTelling && tells(step), ...more });
+    const { sent } = await sendOnce<{ sent: { status: string } | null }>(`/orders/${id}/${path}`, { tell: wantsTelling && tells(step), ...more });
     const failed = sent?.status === 'failed';
     toast(failed ? 'Saved, but the message to the customer was not sent. Open the chat to see why.' : done, failed ? 'bad' : 'good');
     setSending(false);
   });
   const move = (status: OrderStatus, more?: Record<string, unknown>) => change('status', status, DONE[status]!, { status, ...more });
   const markPaid = () => change('paid', 'paid', 'Marked as paid');
-  const run = (path: string, done: string) => post(`/orders/${id}/${path}`).then(() => toast(done), toastError);
+  const run = (path: string, done: string) => sendOnce(`/orders/${id}/${path}`).then(() => toast(done), toastError);
   if (!order) return <Dialog title="Order" size="side" onClose={onClose}><Pending of={found} /></Dialog>;
 
   const next = NEXT[order.status];

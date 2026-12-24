@@ -18,7 +18,7 @@ async function shopWithPhone(options = {}) {
   });
   const phone = createBrowser();
   const { token } = await world.core.users.startSession(world.owner.id);
-  await world.api('POST', '/push', phone.subscription, world.owner, token);
+  await world.api('POST', '/push', phone.subscription, world.owner, { token });
   return { world, sent, google, phone, token, shown: () => sent.splice(0).map(({ body }) => phone.open(body)) };
 }
 
@@ -40,7 +40,7 @@ test('a notice is sealed exactly like the example in the standard', async () => 
 
 test('a message reaches a phone whose app is closed, signed by this app', async () => {
   const { world, sent, phone, token } = await shopWithPhone();
-  const { key } = await world.api('GET', '/push', undefined, world.owner, token);
+  const { key } = await world.api('GET', '/push', undefined, world.owner, { token });
   await world.says('Do you have it in blue?');
   assert.equal(sent.length, 1, 'only what the customer wrote, not the automatic reply');
   const [{ url, headers, body }] = sent;
@@ -157,23 +157,23 @@ test('a phone hears nothing more once its sign-in has ended or its browser gave 
   google.status = 410;
   await world.says('Two');
   assert.equal(devices(), 0);
-  await assert.rejects(world.api('POST', '/push/test', {}, world.owner, token), /not signed up/);
+  await assert.rejects(world.api('POST', '/push/test', {}, world.owner, { token }), /not signed up/);
 
   google.status = 201;
-  await world.api('POST', '/push', phone.subscription, world.owner, token);
+  await world.api('POST', '/push', phone.subscription, world.owner, { token });
   sent.length = 0;
-  await world.api('POST', '/push/test', {}, world.owner, token);
+  await world.api('POST', '/push/test', {}, world.owner, { token });
   assert.equal(phone.open(sent[0].body).always, true);
   google.status = 403;
-  await assert.rejects(world.api('POST', '/push/test', {}, world.owner, token), /Google refused it \(403\)/);
+  await assert.rejects(world.api('POST', '/push/test', {}, world.owner, { token }), /Google refused it \(403\)/);
 
   google.status = 201;
-  await world.api('POST', '/push', phone.subscription, world.owner, token);
+  await world.api('POST', '/push', phone.subscription, world.owner, { token });
   // The same browser, with someone else signed in.
   const later = await world.core.users.startSession(world.owner.id);
-  await world.api('POST', '/push', phone.subscription, world.owner, later.token);
+  await world.api('POST', '/push', phone.subscription, world.owner, { token: later.token });
   assert.equal(devices(), 1);
-  await world.api('POST', '/logout', {}, world.owner, later.token);
+  await world.api('POST', '/logout', {}, world.owner, { token: later.token });
   assert.equal(devices(), 0);
   sent.length = 0;
   await world.says('Three');
@@ -182,7 +182,7 @@ test('a phone hears nothing more once its sign-in has ended or its browser gave 
 
 test('a browser can only name its own maker as the place for notices', async () => {
   const { world, token } = await shopWithPhone();
-  const join = (endpoint, keys = createBrowser().subscription.keys) => world.api('POST', '/push', { endpoint, keys }, world.owner, token);
+  const join = (endpoint, keys = createBrowser().subscription.keys) => world.api('POST', '/push', { endpoint, keys }, world.owner, { token });
   for (const good of ['https://updates.push.services.mozilla.com/wpush/v2/x', 'https://web.push.apple.com/x', 'https://wns2-pn1p.notify.windows.com/w/?token=x']) await join(good);
   for (const bad of [
     'http://fcm.googleapis.com/fcm/send/x', 'https://fcm.googleapis.com:8443/x', 'https://fcm.googleapis.com.evil.example/x', 'https://evilgoogle.com/x',

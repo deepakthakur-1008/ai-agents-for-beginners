@@ -157,6 +157,7 @@ export function createApp({ core, address, files, distDir, proxies = { count: 0,
       body: request.body,
       user: request.person,
       token: request.token,
+      key: request.headers['x-request-key'],
       ip: visitor(request),
       local: isLocal(request),
     });

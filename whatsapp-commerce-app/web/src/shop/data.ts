@@ -66,7 +66,13 @@ export const useProduct = (slug: string) =>
 
 // ---- The cart. It lives in the browser; prices always come from the shop.
 
-interface Cart { items: Item[]; coupon: string; code: string }
+interface Cart {
+  items: Item[];
+  coupon: string;
+  code: string;
+  /** Stays with the cart, also when the page is loaded again, so that one cart never becomes two orders. */
+  attempt?: string;
+}
 const EMPTY: Cart = { items: [], coupon: '', code: '' };
 const MOST_OF_ONE = 99;
 const same = (a: Item, b: Item) => a.productId === b.productId && a.option === b.option;
@@ -82,7 +88,7 @@ export function useCart() {
       setCart((now) => {
         const known = now.items.find((other) => same(other, item));
         const items = known ? now.items.map((other) => (other === known ? { ...other, quantity: Math.min(MOST_OF_ONE, other.quantity + item.quantity) } : other)) : [...now.items, item];
-        return { ...now, items };
+        return { ...now, items, attempt: now.items.length ? now.attempt : undefined };
       }),
     /** A quantity of nothing takes it out. */
     change: (item: Item, quantity: number) =>
