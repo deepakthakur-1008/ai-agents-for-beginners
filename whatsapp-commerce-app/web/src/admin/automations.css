@@ -29,7 +29,7 @@
 .ways { display: grid; gap: 8px; min-width: 0; margin: 0; padding: 0; border: 0; }
 .ways label { position: relative; display: flex; gap: 12px; padding: 12px 15px; border: 1px solid var(--line); border-radius: 13px; cursor: pointer; }
 .ways label:hover { background: var(--hover); }
-.ways label:has(:checked) { border-color: var(--primary); background: var(--primary-soft); }
+.ways label:has(:checked) { --ink-3: var(--ink-2); border-color: var(--primary); background: var(--primary-soft); }
 .ways input { position: absolute; width: 1px; height: 1px; opacity: 0; }
 .ways .dot { flex: none; width: 20px; height: 20px; margin-top: 1px; border: 1.5px solid var(--ink-3); border-radius: 50%; background: var(--panel); }
 .ways input:checked + .dot { border: 6px solid var(--primary); }

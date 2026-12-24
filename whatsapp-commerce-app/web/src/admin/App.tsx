@@ -191,5 +191,5 @@ function useAccountMenu(): (MenuItem | '-')[] {
 
 function AccountMenu({ items }: { items: (MenuItem | '-')[] }) {
   const { user } = useMe();
-  return <Menu align="start" trigger={<button type="button" className="account" aria-label={`${user.name}, account`}><Avatar name={user.name} size={34} /></button>} items={items} />;
+  return <Menu align="start" trigger={<button type="button" className="account"><Avatar name={user.name} size={34} /><span className="sr">{user.name}, account</span></button>} items={items} />;
 }

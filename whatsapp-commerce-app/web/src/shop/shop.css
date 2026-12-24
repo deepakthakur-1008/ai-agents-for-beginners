@@ -205,7 +205,7 @@ main { flex: 1; outline: none; }
 .methods label > span { display: grid; gap: 1px; padding: 14px 16px 14px 48px; border: 1.5px solid var(--line); border-radius: 12px; position: relative; cursor: pointer; }
 .methods label > span::before { content: ''; position: absolute; left: 16px; top: 16px; width: 20px; height: 20px; border: 1.5px solid var(--ink-3); border-radius: 50%; }
 .methods label:hover > span { border-color: var(--ink-3); }
-.methods input:checked + span { border-color: var(--brand-ink); background: var(--primary-soft); }
+.methods input:checked + span { --ink-3: var(--ink-2); border-color: var(--brand-ink); background: var(--primary-soft); }
 .methods input:checked + span::before { border: 6px solid var(--brand-ink); }
 .methods small { color: var(--ink-3); }
 .practice-code { padding: 10px 14px; border-radius: 10px; background: var(--accent-soft); color: var(--accent-ink); }

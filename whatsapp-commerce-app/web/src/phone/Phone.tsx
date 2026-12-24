@@ -146,7 +146,7 @@ function Chat({ id, start, line }: { id: string; start: Start; line: Line }) {
   return (
     <>
       <header className="phone-head">
-        <button type="button" className="phone-name" aria-label={`About ${shop.name}`} onClick={() => setSheet({ kind: 'about' })}>
+        <button type="button" className="phone-name" title="About this business" onClick={() => setSheet({ kind: 'about' })}>
           <ShopPicture shop={shop} />
           <span><strong>{shop.name}</strong><small>{typing ? 'typing…' : 'Business account'}</small></span>
         </button>

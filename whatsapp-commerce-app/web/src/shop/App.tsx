@@ -3,7 +3,6 @@ import { MessageCircle, Package, Phone, ShoppingCart, Store } from 'lucide-react
 import { useEffect, useLayoutEffect, useRef, type ReactNode } from 'react';
 import { Link, Route, Router, Switch, useLocation, useSearchParams } from 'wouter';
 import { get } from '../lib/api';
-import { plural } from '../lib/format';
 import { Empty, Pending, toast } from '../ui/kit';
 import { CartPage, SavedCart } from './CartPage';
 import { Checkout } from './Checkout';
@@ -103,7 +102,7 @@ function Header() {
         <Link href="/" className="shop-name">{name}</Link>
         <nav aria-label="Shop">
           <Link href="/orders"><Package aria-hidden /><span>My orders</span></Link>
-          <Link href="/cart" className="to-cart" aria-label={`Cart, ${plural(count, 'item')}`}><ShoppingCart aria-hidden /><span>Cart</span>{count > 0 && <b className="badge">{count}</b>}</Link>
+          <Link href="/cart" className="to-cart"><ShoppingCart aria-hidden /><span>Cart</span>{count > 0 && <b className="badge">{count}</b>}</Link>
         </nav>
       </div>
     </header>

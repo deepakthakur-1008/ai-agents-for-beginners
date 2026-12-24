@@ -22,6 +22,8 @@ export function ChatView({ id, crowded, jumpTo, onJumped }: { id: string; crowde
   const client = useQueryClient();
   const chat = useConversation(id);
   const thread = useThread(id);
+  // On a small screen, the list with the heading of the page is not there.
+  const Heading = useMedia('(max-width: 760px)') ? 'h1' : 'h2';
   const roomy = useMedia(crowded ? '(min-width: 1560px)' : '(min-width: 1180px)');
   const [wantsDetails, setWantsDetails] = useStored('chat-details', true);
   const [sheet, setSheet] = useState(false);
@@ -125,8 +127,9 @@ export function ChatView({ id, crowded, jumpTo, onJumped }: { id: string; crowde
     <>
       <section className="chat" aria-label={`Chat with ${contact.name}`}>
         <header className="chat-head">
+          <Heading className="sr">Chat with {contact.name}</Heading>
           {arrow}
-          <button type="button" className="chat-who" onClick={toggleDetails} aria-label={`${contact.name}, show details`}>
+          <button type="button" className="chat-who" onClick={toggleDetails} title="Customer details">
             <Avatar name={contact.name} size={42} />
             <span><strong>{contact.name}</strong><Subtitle chat={data} /></span>
           </button>

@@ -31,7 +31,7 @@
 .label-picks button { padding: 7px 12px; border: 1px solid var(--line); border-radius: 99px; background: none; }
 .label-picks [aria-pressed='true'] { border-color: var(--primary); background: var(--primary-soft); }
 .people-picks { max-height: 220px; overflow-y: auto; margin: 8px 0; }
-.person-row.on { background: var(--primary-soft); }
+.person-row.on { --ink-3: var(--ink-2); background: var(--primary-soft); }
 .details-row { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin-top: -8px; }
 .details-row button { padding: 4px 11px; border: 1px solid var(--line); border-radius: 99px; background: none; font-size: 14px; font-weight: 550; color: var(--primary-ink); }
 .details-row button:hover { background: var(--primary-soft); }

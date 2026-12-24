@@ -24,7 +24,7 @@ function App() {
     else if (data && location.search) history.replaceState(null, '', '/phone');
   }, [data]);
   if (!data?.user) return <Loading />;
-  return <main className="phone-page"><Phone text={asked.get('text') ?? ''} dial={asked.get('call') === '1'} /></main>;
+  return <main className="phone-page"><h1 className="sr">Practice phone</h1><Phone text={asked.get('text') ?? ''} dial={asked.get('call') === '1'} /></main>;
 }
 
 createRoot(document.getElementById('root')!).render(

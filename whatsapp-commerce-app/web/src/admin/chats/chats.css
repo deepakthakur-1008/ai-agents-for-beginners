@@ -13,7 +13,8 @@
 .chat-rows .more { width: 100%; }
 .chat-row { display: flex; align-items: center; gap: 12px; width: 100%; padding: 10px 16px 10px 18px; border: 0; background: none; color: inherit; text-align: left; text-decoration: none; }
 .chat-row:hover { background: var(--hover); }
-.chat-row.open { background: var(--primary-soft); }
+/* Grey text needs to be darker on green. */
+.chat-row.open { --ink-3: var(--ink-2); background: var(--primary-soft); }
 .chat-row.plain { padding-inline: 10px; border-radius: 10px; }
 .chat-rows .chat-row.plain { padding-inline: 18px 16px; border-radius: 0; }
 .chat-row:focus-visible { outline-offset: -3px; }
