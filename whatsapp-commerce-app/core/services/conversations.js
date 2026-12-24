@@ -2,7 +2,7 @@ import { DAY } from '../lib/time.js';
 import { clip, fail, newId, notFound, parseJson } from '../lib/util.js';
 import { previewText } from '../whatsapp/message.js';
 
-export function conversationService({ db, now, emit, contacts, settings, api, log }) {
+export function conversationService({ db, now, emit, contacts, settings, api, media, log }) {
   const row = (id) => db.get('SELECT * FROM conversations WHERE id = ?', id) ?? notFound('That chat');
   const changed = (id) => emit('conversation.changed', { id });
 
@@ -56,6 +56,25 @@ export function conversationService({ db, now, emit, contacts, settings, api, lo
   // With a real number connected, practice chats would only be in the way. They come back in practice mode.
   const visible = () => (api().mode === 'live' ? 'c.demo = 0' : '1 = 1');
 
+  /** Works out the newest message again after one has gone. An emptied chat keeps its place in the list. */
+  function findLast(id) {
+    const last = db.get("SELECT id, created_at FROM messages WHERE conversation_id = ? AND hidden = 0 AND type != 'system' ORDER BY created_at DESC, rowid DESC LIMIT 1", id);
+    db.run('UPDATE conversations SET last_message_id = ?, last_message_at = coalesce(?, last_message_at) WHERE id = ?', last?.id ?? null, last?.created_at ?? null, id);
+  }
+
+  /** Photos, voice messages, documents and call recordings that belong to these chats. */
+  function filesIn(where, ...params) {
+    return db
+      .all(
+        `SELECT json_extract(m.content, '$.media') AS id FROM messages m JOIN conversations v ON v.id = m.conversation_id JOIN contacts c ON c.id = v.contact_id
+         WHERE ${where} AND NOT (m.type = 'sticker' AND m.direction = 'out')
+         UNION SELECT k.recording FROM calls k JOIN conversations v ON v.id = k.conversation_id JOIN contacts c ON c.id = v.contact_id WHERE ${where}`,
+        ...params, ...params,
+      )
+      .map((file) => file.id)
+      .filter(Boolean);
+  }
+
   const FILTERS = {
     all: 'v.archived = 0',
     unread: 'v.archived = 0 AND v.unread > 0',
@@ -72,18 +91,21 @@ export function conversationService({ db, now, emit, contacts, settings, api, lo
     isOpen,
     windowEnd,
     changed,
+    findLast,
+    filesIn,
 
     list({ filter = 'all', label = '', q = '', limit = 60, offset = 0 }, user) {
-      const where = [FILTERS[filter] ?? FILTERS.all, 'v.last_message_at IS NOT NULL', visible()];
-      const params = filter === 'mine' ? [user.id] : [];
+      const search = q.trim();
+      // A search looks everywhere, also in the archive.
+      const where = [search ? '1 = 1' : (FILTERS[filter] ?? FILTERS.all), 'v.last_message_at IS NOT NULL', visible()];
+      const params = filter === 'mine' && !search ? [user.id] : [];
       if (label) {
         where.push('EXISTS (SELECT 1 FROM contact_labels cl WHERE cl.contact_id = v.contact_id AND cl.label_id = ?)');
         params.push(label);
       }
-      if (q.trim()) {
-        const text = `%${q.trim().replace(/[%_\\]/g, '\\$&')}%`;
+      if (search) {
+        const text = `%${search.replace(/[%_\\]/g, '\\$&')}%`;
         const digits = q.replace(/\D/g, '');
-        where[0] = '1 = 1';
         where.push(
           `(c.name LIKE ? ESCAPE '\\' OR c.profile_name LIKE ? ESCAPE '\\' OR c.username LIKE ? ESCAPE '\\'${digits.length > 2 ? ' OR c.wa_id LIKE ?' : ''})`,
         );
@@ -158,14 +180,22 @@ export function conversationService({ db, now, emit, contacts, settings, api, lo
       db.run('UPDATE conversations SET flow = ? WHERE id = ?', flow && JSON.stringify({ ...flow, at: now() }), id);
     },
 
-    remove(id) {
+    /** Empties a chat: its messages, calls and files. The customer and their orders stay. */
+    async remove(id) {
       row(id);
-      db.run('DELETE FROM messages WHERE conversation_id = ?', id);
-      db.run(
-        'UPDATE conversations SET last_message_id = NULL, last_message_at = NULL, unread = 0, needs_human = 0, flow = NULL WHERE id = ?',
-        id,
-      );
+      if (db.get("SELECT 1 FROM calls WHERE conversation_id = ? AND status IN ('ringing', 'active')", id)) fail('There is a call going on in this chat. End it first.');
+      const files = filesIn('v.id = ?', id);
+      db.tx(() => {
+        db.run('DELETE FROM messages WHERE conversation_id = ?', id);
+        db.run('DELETE FROM calls WHERE conversation_id = ?', id);
+        db.run(
+          'UPDATE conversations SET last_message_id = NULL, last_message_at = NULL, unread = 0, needs_human = 0, flow = NULL WHERE id = ?',
+          id,
+        );
+      });
       changed(id);
+      emit('call.changed', {});
+      await media.removeUnused(files);
     },
   };
 }

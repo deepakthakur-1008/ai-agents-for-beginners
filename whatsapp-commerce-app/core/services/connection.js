@@ -17,7 +17,7 @@ export const WEBHOOK_FIELDS = [
 const NEEDED = ['whatsapp_business_messaging', 'whatsapp_business_management'];
 
 /** Connects the app to a real WhatsApp number and checks every step, in words anyone can follow. */
-export function connectionService({ db, now, emit, settings, live, templates, campaigns, alerts, publicUrl, log }) {
+export function connectionService({ db, now, emit, settings, live, templates, campaigns, calls, alerts, publicUrl, log }) {
   const config = () => settings.get('whatsapp');
 
   async function check() {
@@ -138,12 +138,21 @@ export function connectionService({ db, now, emit, settings, live, templates, ca
       if (!settings.get('store').phone) settings.save('store', { phone: config().displayPhone });
       await templates.sync().catch((error) => log.warn(error.message));
       alerts.clear('token');
+      // Calls ask more of a number than messages do. Without them everything else still works.
+      if (settings.get('calls').enabled) {
+        await calls.push().catch((error) => {
+          settings.save('calls', { enabled: false });
+          alerts.raise('calling', 'warning', `Calls are off for now, everything else works. ${error.message}`);
+        });
+      }
       emit('mode.changed', { mode: 'live' });
       return { steps, live: true };
     },
 
-    backToPractice() {
+    async backToPractice() {
       campaigns.stopAll();
+      // Nobody would hear the phone ring here any more.
+      if (config().mode === 'live') await live.saveCalling({ status: 'DISABLED' }).catch((error) => log.warn(`Calls not switched off at WhatsApp: ${error.message}`));
       settings.save('whatsapp', { mode: 'demo' });
       db.run("UPDATE templates SET status = 'APPROVED' WHERE starter IS NOT NULL");
       emit('mode.changed', { mode: 'demo' });

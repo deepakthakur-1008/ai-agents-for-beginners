@@ -1,3 +1,4 @@
+import { normalizePhone } from '../lib/places.js';
 import { STARTER_TEMPLATES } from '../starters.js';
 import { clean, clip, fail, isHttpUrl, newId, notFound, oneLine, parseJson, slugify } from '../lib/util.js';
 import { LIMITS } from '../whatsapp/limits.js';
@@ -5,6 +6,9 @@ import { LIMITS } from '../whatsapp/limits.js';
 const PLACEHOLDER = /\{\{\s*(\w+)\s*\}\}/g;
 const placeholders = (text) => [...new Set([...String(text ?? '').matchAll(PLACEHOLDER)].map((m) => m[1]))];
 const isPosition = (name) => /^\d+$/.test(name);
+/** Adds WhatsApp's own "Allow" and "Don't allow" to a message that asks whether the shop may call. */
+const CALL_REQUEST = 'CALL_PERMISSION_REQUEST';
+const CALL_BUTTON_WORKS_FOR = 7 * 24 * 60;
 
 const LABELS = {
   name: 'Customer’s name',
@@ -21,7 +25,7 @@ const SAMPLES = { name: 'Asha', store: 'Our shop', order: '#1001', total: '1,499
 
 export function templateService({ db, now, emit, api, settings, publicUrl, media }) {
   const row = (id) => db.get('SELECT * FROM templates WHERE id = ?', id) ?? notFound('That template');
-  const part = (components, type) => components.find((c) => c.type === type);
+  const part = (components, type) => components.find((c) => c.type?.toUpperCase() === type);
   const withBase = (value) => JSON.parse(JSON.stringify(value).replaceAll('{base}', publicUrl()));
 
   function exampleOf(component, name) {
@@ -70,6 +74,7 @@ export function templateService({ db, now, emit, api, settings, publicUrl, media
       text: auth ? '{{code}} is your verification code.' : (text?.text ?? ''),
       footer: auth ? 'This code expires in 10 minutes.' : (part(components, 'FOOTER')?.text ?? ''),
       buttons: buttons.map((b) => ({ type: b.type, title: b.text, url: b.url, phone: b.phone_number })),
+      callRequest: Boolean(part(components, CALL_REQUEST)),
       variables,
       updatedAt: t.updated_at,
     };
@@ -126,6 +131,9 @@ export function templateService({ db, now, emit, api, settings, publicUrl, media
         }
       }
       if (button.type === 'PHONE_NUMBER') item.phone = button.phone_number;
+      if (button.type === 'VOICE_CALL') {
+        out.push({ type: 'button', sub_type: 'voice_call', index: String(index), parameters: [{ type: 'payload', payload: `template:${template.name}` }] });
+      }
       if (button.type === 'COPY_CODE') {
         item.code = value(`button.${index}`, 'code');
         out.push({ type: 'button', sub_type: 'copy_code', index: String(index), parameters: [{ type: 'coupon_code', coupon_code: item.code }] });
@@ -145,6 +153,7 @@ export function templateService({ db, now, emit, api, settings, publicUrl, media
       text: put(text?.text, filled, 'body'),
       ...(part(components, 'FOOTER')?.text && { footer: part(components, 'FOOTER').text }),
       ...(buttons.length && { buttons }),
+      ...(part(components, CALL_REQUEST) && { callRequest: true }),
       components: out,
     };
   }
@@ -193,13 +202,19 @@ export function templateService({ db, now, emit, api, settings, publicUrl, media
       }),
     });
     if (input.footer) components.push({ type: 'FOOTER', text: oneLine(input.footer, LIMITS.footer) });
+    if (input.callRequest) return [...components, { type: 'call_permission_request' }];
+    if ((input.buttons ?? []).filter((b) => b.type === 'VOICE_CALL').length > 1) fail('A template can have one call button.');
     const buttons = (input.buttons ?? []).slice(0, 10).map((button) => {
-      const title = oneLine(button.title, 25) || fail('Each button needs a label.');
+      const title = oneLine(button.title, button.type === 'VOICE_CALL' ? LIMITS.button : 25) || fail('Each button needs a label.');
       if (button.type === 'URL') {
         if (!isHttpUrl(button.url)) fail(`The link for “${title}” must start with https://`);
         return { type: 'URL', text: title, url: button.url };
       }
-      if (button.type === 'PHONE_NUMBER') return { type: 'PHONE_NUMBER', text: title, phone_number: button.phone };
+      if (button.type === 'PHONE_NUMBER') {
+        const digits = normalizePhone(button.phone, settings.get('store').country) ?? fail(`The phone number for “${title}” does not look right. Include the country code.`);
+        return { type: 'PHONE_NUMBER', text: title, phone_number: `+${digits}` };
+      }
+      if (button.type === 'VOICE_CALL') return { type: 'VOICE_CALL', text: title, ttl_minutes: CALL_BUTTON_WORKS_FOR };
       return { type: 'QUICK_REPLY', text: title };
     });
     // Meta wants all quick replies next to each other.
@@ -289,7 +304,7 @@ export function templateService({ db, now, emit, api, settings, publicUrl, media
 
     async remove(id) {
       const template = row(id);
-      if (template.meta_id) await api().deleteTemplate(template.name);
+      if (template.meta_id) await api().deleteTemplate(template.name, template.meta_id);
       db.run('DELETE FROM templates WHERE id = ?', id);
       emit('templates.changed', {});
     },

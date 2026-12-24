@@ -1,4 +1,4 @@
-import { Ban, Download, FileUp, MessageCircle, Search, Tag, Trash2, UserPlus, UsersRound, X } from 'lucide-react';
+import { Ban, Download, FileUp, MessageCircle, Phone, Search, Tag, Trash2, UserPlus, UsersRound, X } from 'lucide-react';
 import { useRef, useState } from 'react';
 import { Link, useLocation } from 'wouter';
 import { get, post, queryText, remove } from '../lib/api';
@@ -7,6 +7,7 @@ import { count, listTime, money, plural, waLink } from '../lib/format';
 import { useDebounced } from '../lib/hooks';
 import type { Contact, Conversation } from '../lib/types';
 import { Avatar, Button, CheckBox, Dialog, Empty, Field, Input, Loading, Menu, Problem, Segmented, TextArea, ask, toast, toastError, useAction } from '../ui/kit';
+import { callCustomer } from './calls';
 import { ContactInfo, useContact } from './ContactInfo';
 import { useContacts, useLabels, useMe } from './data';
 import './chats/chats.css';
@@ -102,7 +103,7 @@ function Customer({ id, onClose }: { id: string; onClose: () => void }) {
   const [, go] = useLocation();
   const { owner, connected } = useMe();
   const { data: contact, error } = useContact(id);
-  const chat = () => post<Conversation>('/conversations', { contactId: id }).then((c) => go(`/chats/${c.id}`), toastError);
+  const withChat = (then: (chat: Conversation) => void) => () => void post<Conversation>('/conversations', { contactId: id }).then(then, toastError);
   const block = async () => {
     const yes = contact!.blocked || (await ask({ title: `Block ${contact!.name}?`, text: 'They can no longer write to you on WhatsApp, and you cannot write to them.', action: 'Block', danger: true }));
     if (yes) await post(`/contacts/${id}/block`, { blocked: !contact!.blocked }).then(() => toast(contact!.blocked ? 'Unblocked' : 'Blocked'), toastError);
@@ -117,9 +118,17 @@ function Customer({ id, onClose }: { id: string; onClose: () => void }) {
       title="Customer"
       size="side"
       onClose={onClose}
-      footer={contact && (connected || contact.practice || !contact.waId
-        ? <Button kind="primary" icon={MessageCircle} onClick={chat}>Open chat</Button>
-        : <a className="btn primary" href={waLink(contact.waId)} target="_blank" rel="noopener noreferrer"><MessageCircle aria-hidden /><span>Write on your WhatsApp</span></a>)}
+      footer={contact && (connected || contact.practice || !contact.waId ? (
+        <>
+          <Button icon={Phone} onClick={withChat((chat) => callCustomer(chat.id, contact.name))}>Call</Button>
+          <Button kind="primary" icon={MessageCircle} onClick={withChat((chat) => go(`/chats/${chat.id}`))}>Open chat</Button>
+        </>
+      ) : (
+        <>
+          <a className="btn" href={`tel:+${contact.waId}`}><Phone aria-hidden /><span>Call</span></a>
+          <a className="btn primary" href={waLink(contact.waId)} target="_blank" rel="noopener noreferrer"><MessageCircle aria-hidden /><span>Write on your WhatsApp</span></a>
+        </>
+      ))}
     >
       {error && !contact ? <Problem error={error} /> : !contact ? <Loading /> : (
         <div className="details-body">

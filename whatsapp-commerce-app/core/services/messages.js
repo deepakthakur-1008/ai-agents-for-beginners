@@ -6,6 +6,7 @@ import { explainError } from '../whatsapp/errors.js';
 const RANK = { sending: 0, accepted: 1, sent: 2, delivered: 3, read: 4 };
 const IN_CHATS = 'FROM messages m JOIN conversations v ON v.id = m.conversation_id JOIN contacts c ON c.id = v.contact_id';
 const UPLOAD_LIFE = 25 * 24 * HOUR; // Meta deletes uploaded files after 30 days.
+const BLOCKED = 'You blocked this person. Unblock them to send a message.';
 
 export function messageService({ db, now, emit, api, contacts, conversations, media, settings, publicUrl, log }) {
   const row = (id) => db.get('SELECT * FROM messages WHERE id = ?', id) ?? notFound('That message');
@@ -132,7 +133,7 @@ export function messageService({ db, now, emit, api, contacts, conversations, me
     checkMessage(message);
     const contact = contacts.row(contactId);
     const conversation = conversations.ensure(contactId);
-    if (contact.blocked) fail('You blocked this person. Unblock them to send a message.', { code: 'blocked' });
+    if (contact.blocked) fail(BLOCKED, { code: 'blocked' });
     mustReach(contact);
     if (message.type !== 'template' && !conversations.isOpen(conversation)) {
       fail('More than 24 hours have passed since this customer last wrote. Send a template instead.', { code: 'window_closed' });
@@ -185,6 +186,15 @@ export function messageService({ db, now, emit, api, contacts, conversations, me
     send,
     applyStatus,
     byWamid,
+
+    /** Takes back a message that never left, so it can be sent again later. */
+    discard(id) {
+      const { conversation_id: conversationId } = row(id);
+      db.run('DELETE FROM messages WHERE id = ?', id);
+      conversations.findLast(conversationId);
+      emit('message.removed', { id, conversationId });
+      conversations.changed(conversationId);
+    },
 
     /** Saves a message from a customer. Returns null when Meta sends the same one twice. */
     receive(event) {
@@ -251,6 +261,7 @@ export function messageService({ db, now, emit, api, contacts, conversations, me
         type, JSON.stringify(content), clean(previewText(event.content), 5000), target.id,
       );
       changed(target.id);
+      conversations.changed(target.conversation_id);
     },
 
     revoke(event) {
@@ -290,7 +301,9 @@ export function messageService({ db, now, emit, api, contacts, conversations, me
       const message = row(id);
       if (message.status !== 'failed') return view(message);
       const conversation = conversations.row(message.conversation_id);
-      mustReach(contacts.row(conversation.contact_id));
+      const contact = contacts.row(conversation.contact_id);
+      if (contact.blocked) fail(BLOCKED, { code: 'blocked' });
+      mustReach(contact);
       if (message.type !== 'template' && !conversations.isOpen(conversation)) {
         fail('More than 24 hours have passed since this customer last wrote. Send a template instead.', { code: 'window_closed' });
       }
@@ -335,12 +348,16 @@ export function messageService({ db, now, emit, api, contacts, conversations, me
 
     /** Adds a line for a voice call. */
     logCall(conversationId, direction, content, at) {
-      const conversation = conversations.row(conversationId);
-      return insert({ conversation, direction, message: { type: 'call', ...content }, at });
+      const id = insert({ conversation: conversations.row(conversationId), direction, message: { type: 'call', ...content }, at });
+      announce(id);
+      return id;
     },
+    /** The message may be gone by now, when someone cleared the chat. */
     updateContent(id, patch) {
-      const content = { ...parseJson(row(id).content, {}), ...patch };
-      db.run('UPDATE messages SET content = ?, text = ? WHERE id = ?', JSON.stringify(content), clean(previewText({ type: row(id).type, ...content })), id);
+      const message = db.get('SELECT * FROM messages WHERE id = ?', id);
+      if (!message) return;
+      const content = { ...parseJson(message.content, {}), ...patch };
+      db.run('UPDATE messages SET content = ?, text = ? WHERE id = ?', JSON.stringify(content), clean(previewText({ type: message.type, ...content }), 5000), id);
       changed(id);
     },
 
@@ -356,11 +373,7 @@ export function messageService({ db, now, emit, api, contacts, conversations, me
       const message = row(id);
       db.tx(() => {
         db.run('UPDATE messages SET hidden = 1 WHERE id = ?', id);
-        const last = db.get(
-          "SELECT id FROM messages WHERE conversation_id = ? AND hidden = 0 AND type != 'system' ORDER BY created_at DESC, rowid DESC LIMIT 1",
-          message.conversation_id,
-        );
-        db.run('UPDATE conversations SET last_message_id = ? WHERE id = ?', last?.id ?? null, message.conversation_id);
+        conversations.findLast(message.conversation_id);
       });
       emit('message.removed', { id, conversationId: message.conversation_id });
       conversations.changed(message.conversation_id);
@@ -372,10 +385,11 @@ export function messageService({ db, now, emit, api, contacts, conversations, me
       if (!['text', 'image', 'video', 'audio', 'document', 'sticker', 'location', 'contacts'].includes(message.type)) {
         fail('Only texts, photos, videos, files, locations and contacts can be forwarded.');
       }
+      const { forwarded, about, metaId, fileError, animated, ...clear } = content;
       const results = [];
       for (const conversationId of conversationIds.slice(0, 5)) {
-        const { forwarded, about, metaId, fileError, animated, ...clear } = content;
-        results.push(await this.reply(conversationId, { type: message.type, ...clear }, { user }));
+        // One chat that cannot take it should not keep it from the others.
+        results.push(await this.reply(conversationId, { type: message.type, ...clear }, { user }).catch((error) => ({ conversationId, status: 'failed', error: { message: error.message } })));
       }
       return results;
     },

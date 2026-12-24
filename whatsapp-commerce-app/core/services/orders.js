@@ -71,8 +71,8 @@ export function orderService({ db, now, emit, settings, api, practising, contact
   }
 
   const firstName = (order) => {
-    const name = parseJson(order.address, {}).name || contacts.displayName(contacts.row(order.contact_id));
-    return /^[+\d@]/.test(name) ? 'there' : name.split(/\s+/)[0];
+    const contact = contacts.row(order.contact_id);
+    return contacts.firstName({ ...contact, name: parseJson(order.address, {}).name || contact.name });
   };
   const deliveryText = (order) => [order.courier, order.tracking_number && `number ${order.tracking_number}`].filter(Boolean).join(', ');
 

@@ -7,7 +7,7 @@ import { Bubble, type BubbleProps } from './Bubble';
 
 export interface ThreadHandle { show: (id: string) => boolean; toEnd: () => void }
 
-interface ThreadProps extends Pick<BubbleProps, 'names' | 'phone' | 'onOpen' | 'onReload' | 'onContact' | 'onRetry' | 'onJump'> {
+interface ThreadProps extends Pick<BubbleProps, 'names' | 'phone' | 'onOpen' | 'onReload' | 'onContact' | 'onCall' | 'onRetry' | 'onJump'> {
   handle?: Ref<ThreadHandle>;
   messages: Message[];
   /** Whose side of the chat this is. */

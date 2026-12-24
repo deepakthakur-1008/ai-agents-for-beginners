@@ -1,14 +1,14 @@
 import { useQueryClient } from '@tanstack/react-query';
 import {
-  Bot, ChartColumn, House, LogOut, Megaphone, MessageCircle, Moon, Package, Settings as SettingsIcon, ShoppingBag, Smartphone, Sun, SunMoon, UsersRound, WifiOff, type LucideIcon,
+  Bot, ChartColumn, House, LogOut, Megaphone, Menu as MenuIcon, MessageCircle, Moon, Package, Phone as PhoneIcon, Settings as SettingsIcon, ShoppingBag, Smartphone, Sun, SunMoon, UsersRound, WifiOff, type LucideIcon,
 } from 'lucide-react';
 import { lazy, Suspense, useEffect, useState } from 'react';
 import { Link, Redirect, Route, Router, Switch, useLocation } from 'wouter';
 import { post } from '../lib/api';
 import { useMedia } from '../lib/hooks';
-import { useOnline } from '../lib/live';
+import { useLive, useOnline } from '../lib/live';
 import { getTheme, setTheme, type Theme } from '../lib/theme';
-import { Phone } from '../phone/Phone';
+import { Phone, type Ringing } from '../phone/Phone';
 import { Avatar, Loading, Menu, Problem, cx, type MenuItem } from '../ui/kit';
 import { CallCenter } from './calls';
 import { ChatsPage } from './chats/ChatsPage';
@@ -19,6 +19,7 @@ import { SetupPage, SignInPage } from './welcome';
 import './admin.css';
 
 // Chats and Home open at once. The rest is loaded when it is first needed.
+const CallsPage = lazy(() => import('./CallsPage'));
 const OrdersPage = lazy(() => import('./OrdersPage'));
 const ProductsPage = lazy(() => import('./ProductsPage'));
 const CustomersPage = lazy(() => import('./CustomersPage'));
@@ -60,6 +61,7 @@ function Shell() {
   const notify = useNotify();
   const account = useAccountMenu();
   const [phoneOpen, setPhoneOpen] = useState(false);
+  const [ringing, setRinging] = useState<Ringing | null>(null);
   const openChat = path.match(/^\/chats\/([\w-]+)/)?.[1] ?? null;
   useSync(openChat, notify);
 
@@ -74,6 +76,15 @@ function Shell() {
     };
   }, [go]);
 
+  // Calling a practice customer makes the practice phone ring, so it has to be on the screen.
+  useLive(({ type, data }) => {
+    if (type !== 'practice.call') return;
+    if (data.action === 'connect') {
+      setRinging({ callId: data.callId, contactId: data.contactId, offer: data.session.sdp });
+      setPhoneOpen(true);
+    } else if (['taken', 'reject', 'terminate'].includes(data.action)) setRinging((now) => (now?.callId === data.callId ? null : now));
+  });
+
   const unread = home?.unread ?? 0;
   useEffect(() => {
     document.title = `${unread ? `(${unread}) ` : ''}${store.name} | ChatShop`;
@@ -82,6 +93,7 @@ function Shell() {
   const places: Place[] = [
     { to: '/', label: 'Home', icon: House },
     { to: '/chats', label: 'Chats', icon: MessageCircle, count: unread },
+    { to: '/calls', label: 'Calls', icon: PhoneIcon, count: home?.missedCalls, more: true },
     { to: '/orders', label: 'Orders', icon: ShoppingBag, count: (home?.toPack ?? 0) + (home?.toShip ?? 0) },
     { to: '/products', label: 'Products', icon: Package },
     { to: '/customers', label: 'Customers', icon: UsersRound, more: true },
@@ -91,6 +103,8 @@ function Shell() {
     { to: '/settings', label: 'Settings', icon: SettingsIcon, more: true },
   ];
   const at = (to: string) => (to === '/' ? path === '/' : path.startsWith(to));
+  const hidden = places.filter((place) => place.more);
+  const badge = (n?: number) => (n ? <b className="badge" aria-label={`${n} waiting`}>{n > 99 ? '99+' : n}</b> : null);
 
   return (
     <div className={cx('shell', small && openChat && 'in-chat', phoneOpen && 'with-phone')}>
@@ -101,14 +115,14 @@ function Shell() {
           <Link key={place.to} href={place.to} className={cx(at(place.to) && 'on')} aria-current={at(place.to) ? 'page' : undefined}>
             <place.icon aria-hidden />
             <span>{place.label}</span>
-            {place.count ? <b className="badge" aria-label={`${place.count} waiting`}>{place.count > 99 ? '99+' : place.count}</b> : null}
+            {badge(place.count)}
           </Link>
         ))}
         {small ? (
           <Menu
-            trigger={<button type="button" className={cx('rail-more', places.some((p) => p.more && at(p.to)) && 'on')}><SettingsIcon aria-hidden /><span>More</span></button>}
+            trigger={<button type="button" className={cx('rail-more', hidden.some((p) => at(p.to)) && 'on')}><MenuIcon aria-hidden /><span>More</span>{badge(hidden.reduce((sum, p) => sum + (p.count ?? 0), 0))}</button>}
             items={[
-              ...places.filter((p) => p.more).map((p) => ({ label: p.label, icon: p.icon, onSelect: () => go(p.to) })),
+              ...hidden.map((p) => ({ label: p.label, hint: p.count ? `${p.count} waiting` : undefined, icon: p.icon, onSelect: () => go(p.to) })),
               !connected && { label: 'Practice phone', icon: Smartphone, onSelect: () => setPhoneOpen(true) },
               '-',
               ...account,
@@ -131,6 +145,7 @@ function Shell() {
           <Switch>
             <Route path="/"><HomePage /></Route>
             <Route path="/chats/:id?">{({ id }) => <ChatsPage id={id ?? null} crowded={phoneOpen} />}</Route>
+            <Route path="/calls"><CallsPage /></Route>
             <Route path="/orders/:id?">{({ id }) => <OrdersPage id={id ?? null} />}</Route>
             <Route path="/products/:id?">{({ id }) => <ProductsPage id={id ?? null} />}</Route>
             <Route path="/customers/:id?">{({ id }) => <CustomersPage id={id ?? null} />}</Route>
@@ -143,7 +158,7 @@ function Shell() {
         </Suspense>
       </main>
       {!connected && phoneOpen && (
-        <aside className="phone-dock" aria-label="Practice phone"><Phone embedded onClose={() => setPhoneOpen(false)} /></aside>
+        <aside className="phone-dock" aria-label="Practice phone"><Phone embedded ringing={ringing} onClose={() => setPhoneOpen(false)} /></aside>
       )}
       <CallCenter />
     </div>

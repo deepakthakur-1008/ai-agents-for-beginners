@@ -167,6 +167,7 @@ const KINDS = [
   { id: 'utility', label: 'Order updates', hint: 'Free when the customer wrote in the last 24 hours.' },
   { id: 'authentication', label: 'Login codes', hint: 'Codes that check a phone number.' },
   { id: 'service', label: 'Replies', hint: 'The first 1,000 each month are free.' },
+  { id: 'calls', label: 'Calls you make, per minute', hint: 'Calls that customers make to you are free. Yours are charged in steps of 6 seconds.' },
 ] as const;
 
 export function CostSettings() {
@@ -175,7 +176,7 @@ export function CostSettings() {
   return (
     <SettingsForm form={form}>
       <Panel
-        title="Price per message"
+        title="Price for each message and call"
         text={<>Meta charges by the customer’s country and changes prices now and then. The app uses these numbers for its estimates only. <a href="https://business.whatsapp.com/products/platform-pricing" target="_blank" rel="noopener noreferrer">See Meta’s price list</a></>}
       >
         <Field label="Currency of your Meta bill"><Input value={costs.currency} maxLength={3} placeholder="USD" onChange={(event) => change({ currency: event.target.value.toUpperCase() })} /></Field>

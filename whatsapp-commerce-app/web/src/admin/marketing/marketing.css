@@ -37,7 +37,7 @@
 .details-row { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin-top: -8px; }
 .details-row button { padding: 4px 11px; border: 1px solid var(--line); border-radius: 99px; background: none; font-size: 14px; font-weight: 550; color: var(--primary-ink); }
 .details-row button:hover { background: var(--primary-soft); }
-.with-remove .select { flex: 0 0 132px; }
+.with-remove .select { flex: 0 0 178px; }
 @media (max-width: 760px) {
   .campaign-row { grid-template-columns: minmax(0, 1fr) auto; }
   .campaign-row .rates { grid-row: 2; }

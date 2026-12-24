@@ -58,7 +58,7 @@ export function preparePractice(core) {
 }
 
 export async function loadSample(core) {
-  const { db, assets, media, products, contacts, conversations, messages, settings, carts, templates, now, emit } = core;
+  const { db, assets, media, products, contacts, conversations, messages, calls, settings, carts, templates, now, emit } = core;
   if (db.get('SELECT 1 FROM products WHERE demo = 1')) return;
   const { currency } = settings.get('store');
   const priceOf = (item) => {
@@ -213,6 +213,18 @@ export async function loadSample(core) {
     ['in', 8 * MINUTE, 'Do you have more of the marigold candles? I would like four as gifts.'],
   ], { unread: 2, pinned: true });
 
+  // ---- Calls
+  const phoneCalls = [
+    ['neha', 'in', 3 * DAY + 2 * HOUR, 154, null],
+    ['fatima', 'out', 2 * DAY + 5 * HOUR, 312, null],
+    ['asha', 'in', DAY + 4 * HOUR, 95, 'website'],
+    ['olivia', 'out', DAY + 3 * HOUR, 0, null],
+    ['sara', 'in', 5 * HOUR, 0, 'button'],
+  ];
+  for (const [person, direction, ago, seconds, source] of phoneCalls) {
+    calls.seed({ conversation: conversations.ensure(people[person].id), direction, at: now() - ago, seconds, source, by: teamMember });
+  }
+
   // ---- Marketing
   if (!carts.coupons.list().some((c) => c.code === 'WELCOME10')) carts.coupons.create({ code: 'WELCOME10', kind: 'percent', value: 10 }, { demo: true });
   const offer = db.get("SELECT * FROM templates WHERE starter = 'offer'");
@@ -256,12 +268,14 @@ export async function loadSample(core) {
 
 /** Removes practice customers with their chats and orders, and sample products and codes. Real ones stay. */
 export async function clearPractice(core) {
-  const { db, media, emit } = core;
+  const { db, media, conversations, emit } = core;
   const photos = db.all('SELECT images FROM products WHERE demo = 1').flatMap((p) => parseJson(p.images, []));
+  const files = conversations.filesIn('c.demo = 1');
   db.tx(() => {
     for (const table of ['orders', 'contacts', 'products', 'coupons']) db.run(`DELETE FROM ${table} WHERE demo = 1`);
     db.run('DELETE FROM campaigns WHERE NOT EXISTS (SELECT 1 FROM campaign_recipients r WHERE r.campaign_id = campaigns.id)');
   });
   for (const id of new Set(photos)) await media.remove(id);
+  await media.removeUnused(files);
   emit('mode.changed', {});
 }

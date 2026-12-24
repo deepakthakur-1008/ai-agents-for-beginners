@@ -9,13 +9,16 @@ import { useNow, useStored } from '../lib/hooks';
 import { useLive } from '../lib/live';
 import { recordVoice, uploadFile, type Recorder } from '../lib/media';
 import { ring } from '../lib/sound';
-import type { Message, Product, Status } from '../lib/types';
+import type { Message, Product, Session, Status } from '../lib/types';
 import { openVoice, type Voice } from '../lib/voice';
-import { Avatar, Button, Field, IconButton, Input, Loading, Menu, Problem, cx, toastError } from '../ui/kit';
+import { Avatar, Button, Field, IconButton, Input, Loading, Menu, Problem, cx, toast, toastError } from '../ui/kit';
 import './phone.css';
 
 interface Customer { id: string; name: string; phone: string; you: boolean }
-interface ThreadData { contact: { id: string; name: string; blockedByShop: boolean }; shop: { name: string; color: string; about: string }; conversationId: string; messages: Message[] }
+interface Shop { name: string; color: string; about: string; calls: { enabled: boolean; button: boolean; closedUntil: string | null } }
+interface ThreadData { contact: { id: string; name: string; blockedByShop: boolean }; shop: Shop; conversationId: string; messages: Message[] }
+/** What a link can ask for: a message that is already written, or a call. */
+interface Start { text: string; dial: boolean }
 
 const PLACES = [
   { name: 'Home', address: '12 Lake View Road', latitude: 12.9716, longitude: 77.5946 },
@@ -28,11 +31,13 @@ const REPLIES = ['Hi', 'Browse products', 'Track my order', 'Talk to a person'];
  * Stands in for a customer's phone in practice mode. Everything it does reaches the app as the same
  * messages Meta would send.
  */
-export function Phone({ contactId, text = '', embedded = false, onClose }: { contactId?: string; text?: string; embedded?: boolean; onClose?: () => void }) {
+export function Phone({ text = '', dial = false, embedded = false, ringing, onClose }: Partial<Start> & { embedded?: boolean; ringing?: Ringing | null; onClose?: () => void }) {
   const [chosen, setChosen] = useStored<string>('practice-customer', '');
+  const [start, setStart] = useState<Start>({ text, dial });
+  const line = useLine({ silent: embedded, ringing, onRing: setChosen });
   const customers = useQuery({ queryKey: ['practice-customers'], queryFn: () => get<Customer[]>('/practice/customers') });
   const list = customers.data ?? [];
-  const you = list.find((c) => c.id === (contactId ?? chosen)) ?? list[0];
+  const you = list.find((c) => c.id === (line.call?.contactId ?? chosen)) ?? list.find((c) => c.id === chosen) ?? list[0];
 
   if (customers.isPending) return <div className="phone"><Loading /></div>;
   if (!you) return <div className="phone"><Problem error={customers.error ?? new Error('The practice phone only works in practice mode.')} /></div>;
@@ -42,23 +47,26 @@ export function Phone({ contactId, text = '', embedded = false, onClose }: { con
         <Menu
           align="start"
           trigger={<button type="button" className="phone-you">Your customer: <b>{you.name}</b><ChevronDown aria-hidden /></button>}
-          items={list.map((c) => ({ label: c.name, hint: c.you ? 'Start here' : c.phone, checked: c.id === you.id, onSelect: () => setChosen(c.id) }))}
+          items={list.map((c) => ({ label: c.name, hint: c.you ? 'Start here' : c.phone, checked: c.id === you.id, disabled: Boolean(line.call), onSelect: () => (setStart({ text: '', dial: false }), setChosen(c.id)) }))}
         />
         {onClose && <IconButton label="Close the practice phone" icon={X} onClick={onClose} />}
       </div>
-      <Chat key={you.id} id={you.id} text={text} embedded={embedded} />
+      <Chat key={you.id} id={you.id} start={start} line={line} />
+      {line.call && <CallScreen line={line} embedded={embedded} />}
     </div>
   );
 }
 
 const visible = (m: Message) => ['in', 'out'].includes(m.direction) && m.status !== 'failed' && m.status !== 'sending';
 
-function Chat({ id, text, embedded }: { id: string; text: string; embedded: boolean }) {
+type SheetKind = 'list' | 'location' | 'address' | 'permission' | 'catalog' | 'dial' | 'closed';
+
+function Chat({ id, start, line }: { id: string; start: Start; line: Line }) {
   const client = useQueryClient();
   const key = ['practice-thread', id];
   const { data, error, refetch } = useQuery({ queryKey: key, queryFn: () => get<ThreadData>(`/practice/thread/${id}`), staleTime: Infinity });
-  const [sheet, setSheet] = useState<{ kind: 'list' | 'location' | 'address' | 'call' | 'catalog'; message?: Message } | null>(null);
-  const [draft, setDraft] = useState(text);
+  const [sheet, setSheet] = useState<{ kind: SheetKind; message?: Message } | null>(start.dial ? { kind: 'dial' } : null);
+  const [draft, setDraft] = useState(start.text);
   const [seen, setSeen] = useState(0);
   const [typing, setTyping] = useState(false);
   const typingTimer = useRef<ReturnType<typeof setTimeout>>(undefined);
@@ -88,7 +96,7 @@ function Chat({ id, text, embedded }: { id: string; text: string; embedded: bool
         typingTimer.current = setTimeout(() => setTyping(false), 25_000);
       }
     }
-    if (['reconnected', 'mode.changed', 'message.removed'].includes(type)) void refetch();
+    if (['reconnected', 'mode.changed', 'settings.changed', 'message.removed'].includes(type)) void refetch();
   });
 
   // Opening the chat on the phone marks everything as read, which turns the shop's ticks blue.
@@ -102,9 +110,18 @@ function Chat({ id, text, embedded }: { id: string; text: string; embedded: bool
   }, [unread, id]);
 
   const act = (action: Record<string, unknown>) => post(`/practice/act/${id}`, action).catch(toastError);
+  const callShop = async (source?: string) => {
+    setSheet(null);
+    // The shop may have closed since this chat was opened.
+    const calls = (await refetch()).data?.shop.calls;
+    if (!calls?.enabled) return toast('This shop does not take calls.', 'bad');
+    if (calls.closedUntil) return setSheet({ kind: 'closed' });
+    return line.start(id, source);
+  };
   const actions: PhoneActions = {
     send: (action) => void act(action),
     open: (kind, message) => setSheet({ kind, message }),
+    call: (source) => void callShop(source),
   };
   const done = (action?: Record<string, unknown>) => {
     setSheet(null);
@@ -114,6 +131,11 @@ function Chat({ id, text, embedded }: { id: string; text: string; embedded: bool
   if (error) return <Problem error={error} retry={() => void refetch()} />;
   if (!data) return <Loading />;
   const { shop } = data;
+  const permit = (allowed: boolean, permanent = false) => done({ type: 'call_permission', allowed, permanent, replyTo: sheet!.message!.id });
+  const titles: Record<SheetKind, string> = {
+    list: sheet?.message?.content.button || 'Choose', location: 'Send a location', address: 'Delivery address', permission: `Can ${shop.name} call you?`, catalog: 'Products',
+    dial: `Call ${shop.name}?`, closed: `${shop.name} is closed`,
+  };
   // Someone who has answered has also read what came before.
   const answered = messages.findLast((m) => m.direction === 'out' && m.sentBy?.startsWith('usr'))?.at ?? 0;
   const statusOf = (m: Message): Status => (m.at <= Math.max(seen, answered) ? 'read' : 'delivered');
@@ -124,7 +146,7 @@ function Chat({ id, text, embedded }: { id: string; text: string; embedded: bool
         <span className="phone-shop" style={{ background: shop.color }} aria-hidden>{[...shop.name][0]}</span>
         <div><strong>{shop.name}</strong><small>{typing ? 'typing…' : 'Business account'}</small></div>
         <IconButton label="See products" icon={ShoppingBag} onClick={() => setSheet({ kind: 'catalog' })} />
-        <PracticeCall contactId={id} embedded={embedded} shopName={shop.name} />
+        {shop.calls.enabled && shop.calls.button && <IconButton label="Call the shop" icon={PhoneIcon} onClick={() => void callShop()} disabled={Boolean(line.call)} />}
       </header>
       <Thread
         messages={messages}
@@ -139,15 +161,23 @@ function Chat({ id, text, embedded }: { id: string; text: string; embedded: bool
       {!messages.length && <div className="phone-start">{REPLIES.map((reply) => <button key={reply} type="button" onClick={() => act({ type: 'text', text: reply })}>{reply}</button>)}</div>}
       <PhoneComposer draft={draft} setDraft={setDraft} act={act} openLocation={() => setSheet({ kind: 'location' })} />
       {sheet && (
-        <Sheet title={{ list: sheet.message?.content.button || 'Choose', location: 'Send a location', address: 'Delivery address', call: `Can ${shop.name} call you?`, catalog: 'Products' }[sheet.kind]} onClose={() => setSheet(null)}>
+        <Sheet title={titles[sheet.kind]} onClose={() => setSheet(null)}>
           {sheet.kind === 'list' && <ListSheet message={sheet.message!} done={done} />}
           {sheet.kind === 'location' && <LocationSheet done={done} />}
           {sheet.kind === 'address' && <AddressSheet initial={sheet.message!.content.values ?? {}} done={done} />}
           {sheet.kind === 'catalog' && <CatalogSheet done={done} />}
-          {sheet.kind === 'call' && (
+          {sheet.kind === 'permission' && (
             <div className="sheet-buttons">
-              <Button kind="primary" onClick={() => done({ type: 'call_permission', allowed: true, replyTo: sheet.message!.id })}>Allow calls for 7 days</Button>
-              <Button onClick={() => done({ type: 'call_permission', allowed: false, replyTo: sheet.message!.id })}>Do not allow</Button>
+              <Button kind="primary" onClick={() => permit(true)}>Allow for 7 days</Button>
+              <Button onClick={() => permit(true, true)}>Always allow</Button>
+              <Button onClick={() => permit(false)}>Do not allow</Button>
+            </div>
+          )}
+          {sheet.kind === 'dial' && <div className="sheet-buttons"><Button kind="primary" icon={PhoneIcon} onClick={() => void callShop('link')}>Call</Button></div>}
+          {sheet.kind === 'closed' && (
+            <div className="sheet-buttons">
+              <p>You can call again {shop.calls.closedUntil ?? 'later'}.</p>
+              <Button onClick={() => setSheet(null)}>Send a message instead</Button>
             </div>
           )}
         </Sheet>
@@ -316,76 +346,114 @@ function CatalogSheet({ done }: { done: Done }) {
 
 // ---- Calls
 
-interface CallState { id: string | null; stage: 'incoming' | 'calling' | 'talking'; offer?: string; since?: number }
+/** A call from the shop that was already ringing when the phone appeared. */
+export interface Ringing { callId: string; contactId: string; offer: string }
 
-function PracticeCall({ contactId, embedded, shopName }: { contactId: string; embedded: boolean; shopName: string }) {
-  const [call, setCall] = useState<CallState | null>(null);
+interface PhoneCall { id: string | null; contactId: string; stage: 'incoming' | 'calling' | 'joining' | 'talking'; offer?: string; since?: number }
+type Line = ReturnType<typeof useLine>;
+
+/** The call on the practice phone. `silent` is for when the shop's side of the call is on the same device. */
+function useLine({ silent, ringing, onRing }: { silent: boolean; ringing?: Ringing | null; onRing: (contactId: string) => void }) {
+  const [call, setCall] = useState<PhoneCall | null>(ringing ? { id: ringing.callId, contactId: ringing.contactId, offer: ringing.offer, stage: 'incoming' } : null);
   const voice = useRef<Voice | null>(null);
-  const now = useNow(1000);
+  const latest = useRef(call);
+  const show = (next: PhoneCall | null) => {
+    latest.current = next;
+    setCall(next);
+  };
   const stop = () => {
     voice.current?.close();
     voice.current = null;
-    setCall(null);
+    show(null);
   };
-  useEffect(() => () => voice.current?.close(), []);
-  useEffect(() => (call?.stage === 'incoming' && !embedded ? ring() : undefined), [call?.stage, embedded]);
+  const send = (contactId: string, body: Record<string, unknown>) => post<{ callId: string }>(`/practice/call/${contactId}`, body);
+  const hangUp = () => {
+    const now = latest.current;
+    if (now?.id) send(now.contactId, { action: 'hang-up', callId: now.id }).catch(() => {});
+    stop();
+  };
 
   useLive(({ type, data }) => {
     if (type !== 'practice.call') return;
-    if (data.action === 'connect' && data.contactId === contactId) setCall({ id: data.callId, stage: 'incoming', offer: data.session?.sdp });
-    if (!call || data.callId !== call.id) return;
-    if (data.action === 'accept' && call.stage === 'calling') {
-      voice.current?.accept(data.session.sdp).catch(toastError);
-      setCall({ ...call, stage: 'talking', since: Date.now() });
+    const now = latest.current;
+    if (data.action === 'connect' && !now) {
+      onRing(data.contactId);
+      show({ id: data.callId, contactId: data.contactId, offer: data.session.sdp, stage: 'incoming' });
     }
+    if (!now || data.callId !== now.id) return;
+    if (data.action === 'accept' && now.stage === 'calling') {
+      voice.current?.accept(data.session.sdp).catch(toastError);
+      show({ ...now, stage: 'talking', since: Date.now() });
+    }
+    if (data.action === 'taken' && now.stage === 'incoming') stop();
     if (['reject', 'terminate'].includes(data.action)) stop();
   });
 
-  const send = (body: Record<string, unknown>) => post<{ callId: string }>(`/practice/call/${contactId}`, body);
-  const start = async () => {
-    try {
-      voice.current = await openVoice({ silent: embedded, onLost: stop });
-      setCall({ id: null, stage: 'calling' });
-      const { callId } = await send({ event: 'connect', direction: 'USER_INITIATED', session: { sdp_type: 'offer', sdp: await voice.current.offer() } });
-      setCall((c) => c && { ...c, id: callId });
-    } catch (error) {
-      stop();
-      toastError(error);
-    }
+  // Putting the phone away ends a call. One that is still ringing keeps ringing.
+  useEffect(() => () => {
+    if (latest.current && latest.current.stage !== 'incoming') hangUp();
+  }, []);
+
+  return {
+    call,
+    hangUp,
+    async start(contactId: string, source?: string) {
+      if (latest.current) return;
+      const calling: PhoneCall = { id: null, contactId, stage: 'calling' };
+      const stillWanted = () => latest.current === calling;
+      show(calling);
+      try {
+        const own = await openVoice({ silent, onLost: hangUp });
+        if (!stillWanted()) return own.close();
+        voice.current = own;
+        const { callId } = await send(contactId, { action: 'ring', source, session: { sdp_type: 'offer', sdp: await own.offer() } });
+        if (stillWanted()) show({ ...calling, id: callId });
+        else void send(contactId, { action: 'hang-up', callId }).catch(() => {});
+      } catch (error) {
+        if (!stillWanted()) return;
+        stop();
+        toastError(error);
+      }
+    },
+    async pickUp() {
+      const ringing = latest.current!;
+      const joining: PhoneCall = { ...ringing, stage: 'joining' };
+      show(joining);
+      try {
+        const own = await openVoice({ silent, onLost: hangUp });
+        if (latest.current !== joining) return own.close();
+        voice.current = own;
+        const sdp = await own.answer(ringing.offer!);
+        await send(ringing.contactId, { action: 'pick-up', callId: ringing.id, session: { sdp_type: 'answer', sdp } });
+        if (latest.current === joining) show({ ...joining, stage: 'talking', since: Date.now() });
+      } catch (error) {
+        if (latest.current !== joining) return;
+        voice.current?.close();
+        voice.current = null;
+        show(ringing);
+        toastError(error);
+      }
+    },
   };
-  const pickUp = async () => {
-    try {
-      voice.current = await openVoice({ silent: embedded, onLost: stop });
-      const sdp = await voice.current.answer(call!.offer!);
-      await send({ callId: call!.id, event: 'connect', direction: 'BUSINESS_INITIATED', session: { sdp_type: 'answer', sdp } });
-      setCall({ ...call!, stage: 'talking', since: Date.now() });
-    } catch (error) {
-      stop();
-      toastError(error);
-    }
-  };
-  const hangUp = () => {
-    if (call?.id) {
-      const duration = call.since ? Math.round((Date.now() - call.since) / 1000) : 0;
-      send({ callId: call.id, event: 'terminate', direction: 'USER_INITIATED', status: call.since ? 'COMPLETED' : 'FAILED', duration }).catch(() => {});
-    }
-    stop();
-  };
+}
+
+function CallScreen({ line, embedded }: { line: Line; embedded: boolean }) {
+  const { data } = useQuery({ queryKey: ['session'], queryFn: () => get<Session>('/session') });
+  const now = useNow(1000);
+  const { stage, since } = line.call!;
+  const name = data?.store.name ?? '';
+  const incoming = stage === 'incoming';
+  useEffect(() => (incoming && !embedded ? ring() : undefined), [incoming, embedded]);
   return (
-    <>
-      <IconButton label="Call the shop" icon={PhoneIcon} onClick={start} disabled={Boolean(call)} />
-      {call && (
-        <div className="phone-call" role="dialog" aria-label="Call">
-          <Avatar name={shopName} size={72} />
-          <strong>{shopName}</strong>
-          <span>{call.stage === 'incoming' ? 'is calling you' : call.stage === 'calling' ? 'Calling…' : seconds(Math.max(0, now - call.since!) / 1000)}</span>
-          {embedded && call.stage === 'talking' && <small>The sound is off, because both ends of this call are on one device.</small>}
-          <div>
-            <button type="button" className="hang-up" onClick={hangUp} aria-label={call.stage === 'incoming' ? 'Decline' : 'Hang up'}><PhoneOff aria-hidden /></button>
-            {call.stage === 'incoming' && <button type="button" className="pick-up" onClick={pickUp} aria-label="Answer"><PhoneIcon aria-hidden /></button>}
-          </div>
-        </div>
-      )}
-    </>
+    <div className="phone-call" role="dialog" aria-label={`Call with ${name}`}>
+      <Avatar name={name} size={72} />
+      <strong>{name}</strong>
+      <span role="status">{incoming ? 'is calling you' : stage === 'calling' ? 'Calling…' : since ? seconds(Math.max(0, now - since) / 1000) : 'Connecting…'}</span>
+      {embedded && stage === 'talking' && <small>The sound is off, because both ends of this call are on one device.</small>}
+      <div>
+        <button type="button" className="hang-up" onClick={line.hangUp} aria-label={incoming ? 'Decline' : 'Hang up'}><PhoneOff aria-hidden /></button>
+        {incoming && <button type="button" className="pick-up" onClick={() => void line.pickUp()} aria-label="Answer"><PhoneIcon aria-hidden /></button>}
+      </div>
+    </div>
   );
 }

@@ -119,7 +119,7 @@ test('starter templates are sent for approval and used once Meta approves them',
   assert.ok((await world.api('GET', '/templates')).every((t) => t.status === 'draft'));
   const result = await world.api('POST', '/templates/submit');
   assert.deepEqual(result.failed, []);
-  assert.equal(result.sent, 14);
+  assert.equal(result.sent, 15);
   const confirmed = meta.templates.find((t) => t.name === 'order_confirmed');
   assert.equal(confirmed.parameter_format, 'NAMED');
   assert.match(confirmed.components.find((c) => c.type === 'BUTTONS').buttons[0].url, /^https:\/\/shop\.example\/shop\/order\/\{\{1\}\}$/);

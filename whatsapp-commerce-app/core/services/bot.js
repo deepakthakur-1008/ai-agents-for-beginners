@@ -33,10 +33,7 @@ export function botService({ db, now, api, settings, contacts, conversations, me
     buttons: list.slice(0, 3).map(([id, title]) => ({ id, title: clip(title, 20) })),
     ...extra,
   });
-  const words = (contact) => {
-    const name = contacts.displayName(contact);
-    return { name: /^[+\d@]/.test(name) ? '' : name.split(/\s+/)[0], store: store().name };
-  };
+  const words = (contact) => ({ name: contacts.firstName(contact, ''), store: store().name });
 
   // ---- Menu
 
@@ -172,7 +169,10 @@ export function botService({ db, now, api, settings, contacts, conversations, me
     return { type: 'text', text: `${text} Please send your name and full address in one message, including the postcode.` };
   }
 
+  const PAUSED = 'We are taking a short break and cannot take orders right now. Please come back soon.';
+
   function checkout(contact, conversation, cart) {
+    if (store().status === 'paused') return buttons(PAUSED, [['menu:orders', MENU.orders], ['menu:person', MENU.person]]);
     if (!cart) return browse();
     const quote = carts.view(cart);
     if (!quote.lines.length || quote.problems.length) return cartMessage(cart, 'Please check your cart:');
@@ -201,6 +201,7 @@ export function botService({ db, now, api, settings, contacts, conversations, me
     const cart = carts.row(flow.cartId);
     conversations.setFlow(conversation.id, null);
     if (!cart || cart.status !== 'open') return buttons('That cart was already used.', [['menu:orders', MENU.orders], ['menu:products', MENU.products]]);
+    if (store().status === 'paused') return { type: 'text', text: PAUSED };
     try {
       const order = await orders.create({
         contactId: contact.id,
@@ -365,6 +366,8 @@ export function botService({ db, now, api, settings, contacts, conversations, me
    */
   async function decide({ contact, conversation, message, first }) {
     const { content } = message;
+    // "You may call me" is an answer to a person, not to the bot. A no needs no reply at all.
+    if (message.type === 'call_permission') return content.allowed ? undefined : null;
     const id = message.type === 'reply' ? content.id : null;
     const text = message.type === 'text' ? content.text.trim() : message.type === 'reply' ? content.title.trim() : '';
 

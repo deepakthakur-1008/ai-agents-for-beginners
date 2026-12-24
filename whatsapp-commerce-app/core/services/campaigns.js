@@ -1,6 +1,7 @@
 import { isUsNumber } from '../lib/places.js';
 import { DAY, MINUTE } from '../lib/time.js';
 import { fail, newId, notFound, oneLine, parseJson } from '../lib/util.js';
+import { BOUGHT } from './contacts.js';
 
 const BATCH = 20;
 
@@ -18,9 +19,9 @@ export function campaignService({ db, now, emit, api, settings, contacts, templa
       where.push(`EXISTS (SELECT 1 FROM contact_labels cl WHERE cl.contact_id = c.id AND cl.label_id IN (${labels.map(() => '?').join(',')}))`);
       params.push(...labels);
     }
-    if (type === 'buyers') where.push("EXISTS (SELECT 1 FROM orders o WHERE o.contact_id = c.id AND o.status != 'cancelled')");
+    if (type === 'buyers') where.push(`EXISTS (SELECT 1 FROM orders o WHERE ${BOUGHT})`);
     if (type === 'quiet') {
-      where.push("EXISTS (SELECT 1 FROM orders o WHERE o.contact_id = c.id) AND NOT EXISTS (SELECT 1 FROM orders o WHERE o.contact_id = c.id AND o.created_at > ?)");
+      where.push(`EXISTS (SELECT 1 FROM orders o WHERE ${BOUGHT}) AND NOT EXISTS (SELECT 1 FROM orders o WHERE ${BOUGHT} AND o.created_at > ?)`);
       params.push(now() - 60 * DAY);
     }
     if (type === 'chosen') {
@@ -68,9 +69,8 @@ export function campaignService({ db, now, emit, api, settings, contacts, templa
   }
 
   const valuesFor = (campaign, contact) => {
-    const name = contacts.displayName(contact);
     const values = parseJson(campaign.variables, {});
-    const first = /^[+\d@]/.test(name) ? 'there' : name.split(/\s+/)[0];
+    const first = contacts.firstName(contact);
     return Object.fromEntries(Object.entries(values).map(([key, value]) => [key, String(value).replaceAll('{name}', first).replaceAll('{store}', settings.get('store').name)]));
   };
 
@@ -90,8 +90,7 @@ export function campaignService({ db, now, emit, api, settings, contacts, templa
       const sent = await messages.send(contactId, templates.message(template, values, { headerMedia }), { by: 'broadcast', campaignId: campaign.id });
       if (sent.status !== 'failed') return mark('sent', { messageId: sent.id });
       if (sent.error?.retry && sent.error.code) {
-        db.run('DELETE FROM messages WHERE id = ?', sent.id);
-        emit('message.removed', { id: sent.id, conversationId: sent.conversationId });
+        messages.discard(sent.id);
         mark('waiting');
         return 'slow down';
       }
@@ -129,7 +128,7 @@ export function campaignService({ db, now, emit, api, settings, contacts, templa
       if (!people.length) fail('Nobody matches. People must agree to receive messages first.');
       templates.message(template, variables, { headerMedia: variables.headerMedia });
       const when = scheduledAt ? Number(scheduledAt) : null;
-      if (when && when < now() - MINUTE) fail('Choose a time in the future.');
+      if (scheduledAt && !(when >= now() - MINUTE)) fail('Choose a time in the future.');
       const id = newId('cmp');
       db.tx(() => {
         db.run(

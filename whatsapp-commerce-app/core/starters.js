@@ -172,6 +172,15 @@ export const STARTER_TEMPLATES = [
     ],
   },
   {
+    key: 'call_permission',
+    name: 'call_permission',
+    category: 'UTILITY',
+    components: [
+      body('Hi {{name}}, this is {{store}}. May we call you on WhatsApp about your order or your question?', { name: 'Asha', store: 'Marigold Home' }),
+      { type: 'call_permission_request' },
+    ],
+  },
+  {
     key: 'login_code',
     name: 'login_code',
     category: 'AUTHENTICATION',

@@ -19,7 +19,7 @@ const MIGRATIONS = [
     profile_name TEXT, name TEXT, email TEXT, address TEXT, notes TEXT,
     updates_opt_in INTEGER NOT NULL DEFAULT 0, marketing_opt_in INTEGER NOT NULL DEFAULT 0,
     opt_in_source TEXT, opt_in_at INTEGER, opted_out_at INTEGER,
-    call_permission_until INTEGER,
+    call_permission_until INTEGER, call_permission_at INTEGER,
     blocked INTEGER NOT NULL DEFAULT 0, source TEXT, demo INTEGER NOT NULL DEFAULT 0,
     created_at INTEGER NOT NULL
   );
@@ -127,8 +127,16 @@ const MIGRATIONS = [
   CREATE TABLE calls (
     id TEXT PRIMARY KEY, meta_id TEXT UNIQUE, conversation_id TEXT NOT NULL REFERENCES conversations(id) ON DELETE CASCADE,
     message_id TEXT, direction TEXT NOT NULL, status TEXT NOT NULL, handled_by TEXT,
-    started_at INTEGER NOT NULL, connected_at INTEGER, ended_at INTEGER
+    source TEXT, -- the button or link the customer called from
+    started_at INTEGER NOT NULL, connected_at INTEGER, ended_at INTEGER,
+    done_at INTEGER, -- a missed call that someone has dealt with
+    flagged INTEGER NOT NULL DEFAULT 0, -- this missed call is why the chat is waiting for an answer
+    replied_at INTEGER, -- when the "sorry we missed you" message went out
+    recording TEXT
   );
+  CREATE INDEX calls_recent ON calls(started_at DESC);
+  CREATE INDEX calls_chat ON calls(conversation_id, started_at);
+  CREATE INDEX calls_open ON calls(status) WHERE status IN ('ringing', 'active');
   CREATE TABLE otps (
     phone TEXT PRIMARY KEY, code_hash TEXT NOT NULL, expires_at INTEGER NOT NULL,
     attempts INTEGER NOT NULL DEFAULT 0, sent_at INTEGER NOT NULL

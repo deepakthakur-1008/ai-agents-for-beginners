@@ -1,12 +1,15 @@
 import { Check, ChevronDown, LoaderCircle, User, X, type LucideIcon } from 'lucide-react';
 import {
-  cloneElement, useCallback, useEffect, useId, useLayoutEffect, useRef, useState, useSyncExternalStore,
-  type ButtonHTMLAttributes, type FormEvent, type InputHTMLAttributes, type ReactElement, type ReactNode, type SelectHTMLAttributes, type TextareaHTMLAttributes,
+  cloneElement, useCallback, useId, useLayoutEffect, useRef, useState, useSyncExternalStore,
+  type ButtonHTMLAttributes, type FormEvent, type HTMLAttributes, type InputHTMLAttributes, type ReactElement, type ReactNode, type RefObject, type SelectHTMLAttributes, type TextareaHTMLAttributes,
 } from 'react';
 import { createPortal } from 'react-dom';
 import './kit.css';
 
 export const cx = (...names: (string | false | null | undefined)[]) => names.filter(Boolean).join(' ');
+
+/** React's own autoFocus comes too early for a dialog that still has to open, so this marks where the focus belongs. */
+export const focusMark = (wanted?: boolean) => (wanted ? { 'data-focus': '' } : null);
 
 // ---- Buttons
 
@@ -19,7 +22,7 @@ interface ButtonProps extends ButtonHTMLAttributes<HTMLButtonElement> {
 
 export function Button({ kind = 'plain', icon: Icon, busy, small, className, children, disabled, ...rest }: ButtonProps) {
   return (
-    <button type="button" {...rest} disabled={disabled || busy} aria-busy={busy || undefined} className={cx('btn', kind, small && 'small', className)}>
+    <button type="button" {...rest} {...focusMark(rest.autoFocus)} disabled={disabled || busy} aria-busy={busy || undefined} className={cx('btn', kind, small && 'small', className)}>
       {busy ? <LoaderCircle className="spin" aria-hidden /> : Icon && <Icon aria-hidden />}
       {children && <span>{children}</span>}
     </button>
@@ -42,6 +45,45 @@ export function IconButton({ label, icon: Icon, active, badge, className, ...res
   );
 }
 
+// ---- What is on top
+
+// An open dialog puts everything behind it out of reach, so what must stay usable moves into the topmost one.
+let dialogs: HTMLElement[] = [];
+const dialogListeners = new Set<() => void>();
+const setDialogs = (next: HTMLElement[]) => {
+  dialogs = next;
+  dialogListeners.forEach((tell) => tell());
+};
+const topmost = () => dialogs.at(-1) ?? document.body;
+
+/** Opens a dialog for as long as it is on the screen, and gives the focus back afterwards. */
+export function useModal(box: RefObject<HTMLDialogElement | null>) {
+  useLayoutEffect(() => {
+    const element = box.current!;
+    const before = document.activeElement as HTMLElement | null;
+    if (!element.open) element.showModal();
+    element.querySelector<HTMLElement>('[data-focus]')?.focus();
+    setDialogs([...dialogs, element]);
+    return () => {
+      setDialogs(dialogs.filter((other) => other !== element));
+      element.close();
+      before?.focus?.();
+    };
+  }, [box]);
+}
+
+/** Floats above everything, dialogs included, and leaves the rest of the screen usable. */
+export function OnTop({ children, ...rest }: HTMLAttributes<HTMLDivElement>) {
+  const host = useSyncExternalStore((tell) => (dialogListeners.add(tell), () => void dialogListeners.delete(tell)), topmost);
+  const box = useRef<HTMLDivElement>(null);
+  useLayoutEffect(() => {
+    const element = box.current!;
+    // When its dialog has just closed, it moves to the next one in a moment.
+    if (element.isConnected && !element.matches(':popover-open')) element.showPopover();
+  }, [host]);
+  return createPortal(<div {...rest} ref={box} popover="manual">{children}</div>, host);
+}
+
 // ---- Short messages at the bottom of the screen
 
 interface Note { id: number; text: string; tone: 'good' | 'bad' }
@@ -62,24 +104,18 @@ export const toastError = (error: unknown) => toast(error instanceof Error ? err
 
 export function Toasts() {
   const list = useSyncExternalStore((tell) => (noteListeners.add(tell), () => void noteListeners.delete(tell)), () => notes);
-  const box = useRef<HTMLDivElement>(null);
-  // Opening it again lifts it above any dialog that is open.
-  useLayoutEffect(() => {
-    const element = box.current!;
-    if (element.matches(':popover-open')) element.hidePopover();
-    if (list.length) element.showPopover();
-  }, [list]);
+  if (!list.length) return null;
   return (
-    <div ref={box} popover="manual" className="toasts" role="status" aria-live="polite">
+    <OnTop className="toasts">
       {list.map((note) => (
-        <div key={note.id} className={cx('toast', note.tone)}>
+        <div key={note.id} className={cx('toast', note.tone)} role={note.tone === 'bad' ? 'alert' : 'status'}>
           <span>{note.text}</span>
           <button type="button" aria-label="Close" onClick={() => setNotes(notes.filter((n) => n.id !== note.id))}>
             <X aria-hidden />
           </button>
         </div>
       ))}
-    </div>
+    </OnTop>
   );
 }
 
@@ -118,7 +154,7 @@ export function Field({ label, hint, optional, children, className }: { label: R
   );
 }
 
-export const Input = ({ className, ...rest }: InputHTMLAttributes<HTMLInputElement>) => <input type="text" autoComplete="off" {...rest} className={cx('input', className)} />;
+export const Input = ({ className, ...rest }: InputHTMLAttributes<HTMLInputElement>) => <input type="text" autoComplete="off" {...rest} {...focusMark(rest.autoFocus)} className={cx('input', className)} />;
 
 export function Select({ className, children, ...rest }: SelectHTMLAttributes<HTMLSelectElement>) {
   return (
@@ -143,7 +179,7 @@ export function TextArea({ inputRef, max, className, value, ...rest }: TextAreaP
   const left = max === undefined ? Infinity : max - [...String(value ?? '')].length;
   return (
     <>
-      <textarea rows={1} {...rest} value={value} ref={box} className={cx('input', className)} />
+      <textarea rows={1} {...rest} {...focusMark(rest.autoFocus)} value={value} ref={box} className={cx('input', className)} />
       {left < 80 && <p className={cx('hint', left < 0 && 'over')}>{left < 0 ? `${-left} too many characters` : `${left} characters left`}</p>}
     </>
   );
@@ -201,15 +237,7 @@ interface DialogProps {
 export function Dialog({ title, onClose, children, footer, size, onSubmit }: DialogProps) {
   const box = useRef<HTMLDialogElement>(null);
   const id = useId();
-  useEffect(() => {
-    const element = box.current!;
-    const before = document.activeElement as HTMLElement | null;
-    if (!element.open) element.showModal();
-    return () => {
-      element.close();
-      before?.focus?.();
-    };
-  }, []);
+  useModal(box);
   const submit = (event: FormEvent) => {
     event.preventDefault();
     event.stopPropagation();
@@ -324,7 +352,7 @@ export function Popover({ trigger, children, align = 'end', className }: Popover
           if (event.target !== box.current) return;
           if (event.newState === 'open') {
             place();
-            box.current?.querySelector<HTMLElement>('[autofocus], input, [role=menuitem]')?.focus();
+            box.current?.querySelector<HTMLElement>('[data-focus], input, [role=menuitem]')?.focus();
           } else box.current?.classList.remove('placed');
         }}
       >

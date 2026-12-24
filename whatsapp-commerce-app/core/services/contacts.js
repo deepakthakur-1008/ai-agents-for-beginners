@@ -2,12 +2,15 @@ import { formatPhone, normalizePhone } from '../lib/places.js';
 import { clean, fail, newId, notFound, oneLine } from '../lib/util.js';
 
 // Practice orders of someone who later became a real customer do not count.
-const BOUGHT = "o.contact_id = c.id AND o.demo = c.demo AND o.status != 'cancelled'";
+export const BOUGHT = "o.contact_id = c.id AND o.demo = c.demo AND o.status != 'cancelled'";
 const LABEL_COLORS = ['#0b6b4f', '#1d5fb8', '#b3541e', '#8a3ffc', '#b3122e', '#5b6b00', '#0f7285', '#6b4f3a'];
 
-export function contactService({ db, now, emit, settings, api, practising }) {
+export function contactService(core) {
+  const { db, now, emit, settings, api, practising } = core;
   const displayName = (row) =>
     row.name || row.profile_name || (row.username && `@${row.username}`) || formatPhone(row.wa_id) || 'WhatsApp customer';
+  /** What to call someone in a message. A phone number or a username is no name to greet a person with. */
+  const firstName = (row, otherwise = 'there') => (row.name || row.profile_name || '').trim().match(/^[^\s+\d@]\S*/)?.[0] ?? otherwise;
 
   const labelsOf = (id) =>
     db.all(
@@ -91,9 +94,13 @@ export function contactService({ db, now, emit, settings, api, practising }) {
       db.run(
         `UPDATE contacts SET wa_id = coalesce(wa_id, ?), bsuid = coalesce(bsuid, ?), username = coalesce(username, ?),
            name = coalesce(name, ?), email = coalesce(email, ?), address = coalesce(address, ?), notes = coalesce(notes, ?),
-           updates_opt_in = max(updates_opt_in, ?), marketing_opt_in = ?, opted_out_at = ?, blocked = max(blocked, ?) WHERE id = ?`,
+           updates_opt_in = max(updates_opt_in, ?), marketing_opt_in = ?, opted_out_at = ?, blocked = max(blocked, ?),
+           call_permission_until = ?, call_permission_at = ? WHERE id = ?`,
         remove.wa_id, remove.bsuid, remove.username, remove.name, remove.email, remove.address, remove.notes,
-        remove.updates_opt_in, optedOut ? 0 : Math.max(keep.marketing_opt_in, remove.marketing_opt_in), optedOut, remove.blocked, keep.id,
+        remove.updates_opt_in, optedOut ? 0 : Math.max(keep.marketing_opt_in, remove.marketing_opt_in), optedOut, remove.blocked,
+        // The last thing they said about calls counts.
+        ...((remove.call_permission_at ?? 0) > (keep.call_permission_at ?? 0) ? [remove.call_permission_until, remove.call_permission_at] : [keep.call_permission_until, keep.call_permission_at]),
+        keep.id,
       );
     });
   }
@@ -154,6 +161,7 @@ export function contactService({ db, now, emit, settings, api, practising }) {
     row,
     view,
     displayName,
+    firstName,
     resolve,
     setMarketing,
 
@@ -257,11 +265,13 @@ export function contactService({ db, now, emit, settings, api, practising }) {
       return view(row(id));
     },
 
-    /** Deletes everything about a person, for privacy requests. */
-    remove(id) {
+    /** Deletes everything about a person, for privacy requests: orders, chats, calls and every file in them. */
+    async remove(id) {
       row(id);
+      const files = core.conversations.filesIn('c.id = ?', id);
       db.run('DELETE FROM contacts WHERE id = ?', id);
       emit('contact.removed', { id });
+      await core.media.removeUnused(files);
     },
 
     /** Meta tells us when a customer moves to a new number or gets a new ID. */

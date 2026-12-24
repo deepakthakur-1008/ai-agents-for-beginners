@@ -40,7 +40,7 @@ export async function openVoice({ silent = false, onLost }: { silent?: boolean; 
     if (!silent) speaker.srcObject = streams[0] ?? null;
   };
   peer.onconnectionstatechange = () => {
-    if (['failed', 'closed'].includes(peer.connectionState)) onLost?.();
+    if (peer.connectionState === 'failed') onLost?.();
   };
   const describe = async (description: RTCSessionDescriptionInit) => {
     await peer.setLocalDescription(description);
@@ -53,7 +53,9 @@ export async function openVoice({ silent = false, onLost }: { silent?: boolean; 
       await peer.setRemoteDescription({ type: 'offer', sdp: offer });
       return describe(await peer.createAnswer());
     },
-    accept: (answer) => peer.setRemoteDescription({ type: 'answer', sdp: answer }),
+    accept: async (answer) => {
+      if (peer.signalingState === 'have-local-offer') await peer.setRemoteDescription({ type: 'answer', sdp: answer });
+    },
     mute: (muted) => stream.getAudioTracks().forEach((track) => (track.enabled = !muted)),
     close() {
       onLost = undefined;

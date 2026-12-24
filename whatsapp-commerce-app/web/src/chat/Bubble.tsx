@@ -1,7 +1,7 @@
 import { useQuery } from '@tanstack/react-query';
 import {
   Ban, Check, CheckCheck, CircleAlert, Clock3, Copy, CornerUpLeft, CornerUpRight, Download, ExternalLink, FileText, Image as ImageIcon, List, MapPin, Megaphone, Phone,
-  PhoneCall, PhoneMissed, RotateCw, ShoppingBag, Star, Store, TriangleAlert, Video, type LucideIcon,
+  PhoneCall, PhoneIncoming, PhoneMissed, PhoneOff, PhoneOutgoing, RotateCw, ShoppingBag, Star, Store, TriangleAlert, Video, type LucideIcon,
 } from 'lucide-react';
 import type { ReactNode } from 'react';
 import { get, mediaUrl } from '../lib/api';
@@ -15,7 +15,9 @@ import './chat.css';
 /** What a customer can do with a message. Only the practice phone passes these in. */
 export interface PhoneActions {
   send: (action: Record<string, unknown>) => void;
-  open: (kind: 'list' | 'location' | 'address' | 'call', message: Message) => void;
+  open: (kind: 'list' | 'location' | 'address' | 'permission', message: Message) => void;
+  /** Calls the shop. `source` is what a call button passes along. */
+  call: (source?: string) => void;
 }
 
 const TICKS: Record<string, [LucideIcon, string]> = {
@@ -35,7 +37,8 @@ export function Ticks({ status }: { status: Status }) {
 }
 
 const ICONS: Record<string, LucideIcon> = {
-  image: ImageIcon, sticker: ImageIcon, video: Video, document: FileText, location: MapPin, call: Phone, order: ShoppingBag, carousel: ShoppingBag, reply: CornerUpLeft, template: Megaphone,
+  image: ImageIcon, sticker: ImageIcon, video: Video, document: FileText, location: MapPin, call: Phone, call_button: PhoneCall, call_request: PhoneCall, call_permission: PhoneCall,
+  order: ShoppingBag, carousel: ShoppingBag, reply: CornerUpLeft, template: Megaphone,
 };
 /** A small picture in front of a message's one-line summary. */
 export function TypeIcon({ type }: { type: string }) {
@@ -76,9 +79,29 @@ interface PartProps {
   onOpen?: (message: Message) => void;
   onReload?: (message: Message) => void;
   onContact?: (contact: { name: string; phone?: string }) => void;
+  onCall?: () => void;
 }
 
-function Body({ message, onOpen, onReload, onContact }: PartProps) {
+/** A call the shop missed is a call the customer got no answer to, so their phone tells it the other way round. */
+const OTHER_SIDE: Record<string, string> = { 'Missed call': 'No answer', 'No answer': 'Missed call', 'Incoming call': 'Calling', Calling: 'Incoming call' };
+const NOT_ANSWERED = ['missed', 'declined', 'failed'];
+
+function CallLine({ message, phone }: PartProps) {
+  const { direction, content: c } = message;
+  const missed = NOT_ANSWERED.includes(c.status ?? '');
+  // On the practice phone, the shop's incoming calls are the customer's outgoing ones.
+  const incoming = (direction === 'in') !== Boolean(phone);
+  const Icon = c.status === 'declined' ? PhoneOff : missed && incoming ? PhoneMissed : incoming ? PhoneIncoming : PhoneOutgoing;
+  const text = c.text ?? '';
+  return (
+    <>
+      <p className={cx('call-line', missed && incoming && 'missed')}><Icon aria-hidden /> {phone ? (OTHER_SIDE[text] ?? text) : text}</p>
+      {c.recording && !phone && <Player src={mediaUrl(c.recording)} voice />}
+    </>
+  );
+}
+
+function Body({ message, phone, onOpen, onReload, onContact }: PartProps) {
   const { type, content: c } = message;
   if (message.deleted) return <p className="gone"><Ban aria-hidden /> This message was deleted</p>;
   const file = c.media && mediaUrl(c.media);
@@ -144,11 +167,8 @@ function Body({ message, onOpen, onReload, onContact }: PartProps) {
       return <p className="text"><small className="over"><MapPin aria-hidden /> Address</small>{c.text}</p>;
     case 'order':
       return <CartItems items={c.items ?? []} note={c.text} />;
-    case 'call': {
-      const missed = ['missed', 'declined', 'failed'].includes(c.status ?? '');
-      const Icon = missed ? PhoneMissed : PhoneCall;
-      return <p className={cx('call-line', missed && 'missed')}><Icon aria-hidden /> {c.text}</p>;
-    }
+    case 'call':
+      return <CallLine message={message} phone={phone} />;
     case 'call_permission':
       return <p className="text">{c.allowed ? 'You can call me' : 'Please do not call me'}</p>;
     case 'product':
@@ -180,9 +200,10 @@ const reply = (kind: 'button' | 'template_button', button: Choice, message: Mess
 });
 
 /** The buttons WhatsApp hangs under a message. Shop staff can see them; only the customer can tap them. */
-function actionsOf(message: Message, phone?: PhoneActions): Action[] {
-  const { type, content: c } = message;
-  const open = (kind: 'list' | 'location' | 'address' | 'call') => phone && (() => phone.open(kind, message));
+function actionsOf({ message, phone, onCall }: PartProps): Action[] {
+  const { type, direction, content: c } = message;
+  const open = (kind: Parameters<PhoneActions['open']>[0]) => phone && (() => phone.open(kind, message));
+  const call = (label: string, source?: string): Action => ({ key: 'call', label, icon: Phone, onClick: phone && (() => phone.call(source)) });
   switch (type) {
     case 'buttons':
       return (c.buttons ?? []).map((b) => reply('button', b, message, phone));
@@ -195,9 +216,20 @@ function actionsOf(message: Message, phone?: PhoneActions): Action[] {
     case 'address_request':
       return [{ key: 'address', label: 'Provide address', icon: MapPin, onClick: open('address') }];
     case 'call_request':
-      return [{ key: 'call', label: 'Choose preference', icon: Phone, onClick: open('call') }];
+      return [{ key: 'permission', label: 'Choose preference', icon: Phone, onClick: open('permission') }];
+    case 'call_button':
+      return [call(c.label || 'Call now', 'button')];
+    case 'call':
+      // Whoever missed the call can return it from here.
+      if (c.status !== 'missed') return [];
+      if (phone) return direction === 'out' ? [call('Call back')] : [];
+      return direction === 'in' && onCall ? [{ key: 'call', label: 'Call back', icon: Phone, onClick: onCall }] : [];
+    case 'call_permission':
+      return c.allowed && onCall ? [{ key: 'call', label: 'Call now', icon: Phone, onClick: onCall }] : [];
     case 'template':
+      if (c.callRequest) return [{ key: 'permission', label: 'Choose preference', icon: Phone, onClick: open('permission') }];
       return (c.buttons ?? []).map((b) => {
+        if (b.type === 'VOICE_CALL') return call(b.title, `template:${c.name ?? ''}`);
         if (b.type === 'URL') return { key: b.title, label: b.title, icon: ExternalLink, href: b.url };
         if (b.type === 'PHONE_NUMBER') return { key: b.title, label: b.title, icon: Phone, href: `tel:${b.phone}` };
         if (b.type === 'OTP' || b.type === 'COPY_CODE') return { key: b.title, label: b.title || 'Copy code', icon: Copy, onClick: () => copy(b.code ?? '', 'Code copied') };
@@ -254,7 +286,7 @@ export function Bubble({ message, mine, status = null, author, names, grouped, o
   const { type, content, replyTo } = message;
   const reactions = [message.reactions.customer, message.reactions.ours].filter(Boolean) as string[];
   const bare = type === 'sticker' && !message.deleted;
-  const wide = ['image', 'video', 'location', 'template', 'buttons', 'list', 'cta', 'audio', 'carousel', 'order'].includes(type) && !message.deleted;
+  const wide = (['image', 'video', 'location', 'template', 'buttons', 'list', 'cta', 'call_button', 'audio', 'carousel', 'order'].includes(type) || content.recording) && !message.deleted;
   return (
     <div className={cx('line', mine ? 'mine' : 'theirs', grouped && 'grouped', message.direction === 'note' && 'is-note')} data-message={message.id}>
       <div className={cx('stack', wide && 'wide')}>
@@ -277,7 +309,7 @@ export function Bubble({ message, mine, status = null, author, names, grouped, o
           </span>
           {menu}
         </div>
-        {!message.deleted && <Actions actions={actionsOf(message, parts.phone)} />}
+        {!message.deleted && <Actions actions={actionsOf({ message, ...parts })} />}
         {type === 'carousel' && <Carousel message={message} {...parts} />}
         {type === 'list' && !parts.phone && <ListChoices message={message} />}
         {reactions.length > 0 && <span className="reactions" aria-label={`Reactions: ${reactions.join(' ')}`}>{[...new Set(reactions)].join('')}{reactions.length > 1 && <small>{reactions.length}</small>}</span>}

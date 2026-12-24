@@ -7,6 +7,12 @@ export function fakeMeta() {
     templates: [],
     /** Set to an error object to refuse the next message. */
     refuse: null,
+    calls: () => requests.filter((r) => r.path === '/111/calls').map((r) => r.body),
+    /** What was last saved as the settings for calls. */
+    calling: null,
+    /** Set to a function that returns an error object to refuse a call or the settings for calls. */
+    refuseCall: () => null,
+    permission: { permission: { status: 'no_permission' }, actions: [] },
     token: { is_valid: true, app_id: '333', scopes: ['whatsapp_business_messaging', 'whatsapp_business_management'], expires_at: 0 },
     number: { display_phone_number: '+91 98765 43210', verified_name: 'Marigold Home', quality_rating: 'GREEN', status: 'PENDING' },
     files: new Map(),
@@ -46,6 +52,18 @@ export function fakeMeta() {
         }
         return json({ messaging_product: 'whatsapp', contacts: [{ input: body.to, wa_id: body.to, user_id: `IN.${body.to}` }], messages: [{ id: `wamid.${requests.length}` }] });
       }
+      if (path === '/111/calls') {
+        const refused = meta.refuseCall(body);
+        if (refused) return json({ error: refused }, 400);
+        return json(body.action === 'connect' ? { messaging_product: 'whatsapp', calls: [{ id: `wacid.${requests.length}` }] } : { success: true });
+      }
+      if (path === '/111/settings') {
+        const refused = meta.refuseCall(body);
+        if (refused) return json({ error: refused }, 400);
+        meta.calling = body.calling;
+        return json({ success: true });
+      }
+      if (path === '/111/call_permissions') return json({ messaging_product: 'whatsapp', ...meta.permission });
       if (path === '/111/block_users') return json({ block_users: { added_users: [] } });
       if (path.startsWith('/file')) return json({ url: `https://lookaside.fbsbx.com/whatsapp_business/attachments/?mid=${path.slice(1)}`, mime_type: 'image/jpeg' });
       return error(100, `Unsupported request ${options.method} ${path}`);
@@ -54,6 +72,11 @@ export function fakeMeta() {
     incoming: (message, from = '919811122233', name = 'Real Customer') => ({
       object: 'whatsapp_business_account',
       entry: [{ id: '222', changes: [{ field: 'messages', value: { messaging_product: 'whatsapp', metadata: { display_phone_number: '919876543210', phone_number_id: '111' }, contacts: [{ profile: { name }, wa_id: from }], messages: [{ from, id: `wamid.in${Math.random()}`, timestamp: String(Math.floor(Date.UTC(2026, 11, 24, 6, 30) / 1000)), ...message }] } }] }],
+    }),
+    /** The webhooks Meta sends about calls: { calls: [...] } or { statuses: [...] }. */
+    aboutCall: (value, from = '919811122233') => ({
+      object: 'whatsapp_business_account',
+      entry: [{ id: '222', changes: [{ field: 'calls', value: { messaging_product: 'whatsapp', metadata: { display_phone_number: '919876543210', phone_number_id: '111' }, contacts: [{ profile: { name: 'Real Customer' }, wa_id: from }], ...value } }] }],
     }),
     status: (wamid, status, extra) => ({
       object: 'whatsapp_business_account',

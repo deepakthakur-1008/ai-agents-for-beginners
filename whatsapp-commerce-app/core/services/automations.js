@@ -4,10 +4,7 @@ import { clean, fail, newId, notFound, oneLine } from '../lib/util.js';
 
 /** Messages the app sends by itself at the right moment, and the replies the owner writes for it. */
 export function automationService({ db, now, emit, settings, practising, contacts, conversations, templates, messages, carts, orders, bot, jobs, publicUrl }) {
-  const firstName = (contact) => {
-    const name = contacts.displayName(contact);
-    return /^[+\d@]/.test(name) ? 'there' : name.split(/\s+/)[0];
-  };
+  const { firstName } = contacts;
 
   function reminder(cart, contact, quote) {
     const { coupon } = settings.get('automations').cart;

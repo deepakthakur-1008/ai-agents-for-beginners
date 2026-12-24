@@ -1,10 +1,10 @@
-import { useQuery, useQueryClient, type QueryClient } from '@tanstack/react-query';
+import { useInfiniteQuery, useQuery, useQueryClient, type QueryClient } from '@tanstack/react-query';
 import { useEffect, useRef } from 'react';
 import { get, queryText } from '../lib/api';
 import { money } from '../lib/format';
 import { useLive, type LiveEvent } from '../lib/live';
 import type {
-  Call, Campaign, Contact, Conversation, ConversationDetails, Coupon, Label, LeftCart, Message, Order, Person, Product, QuickReply, Rule, Session, Settings, Template,
+  Call, Calling, Campaign, Contact, Conversation, ConversationDetails, Coupon, Label, LeftCart, Message, Order, Person, Product, QuickReply, Rule, Session, Settings, Template,
 } from '../lib/types';
 import { toast } from '../ui/kit';
 import { announce } from './notify';
@@ -59,13 +59,24 @@ export const useCoupons = () => useQuery({ queryKey: ['coupons'], queryFn: fetch
 export const useCampaigns = () => useQuery({ queryKey: ['campaigns'], queryFn: fetcher<Campaign[]>('/campaigns') });
 export const useRules = () => useQuery({ queryKey: ['rules'], queryFn: fetcher<Rule[]>('/rules') });
 export const useTeam = () => useQuery({ queryKey: ['team'], queryFn: fetcher<Person[]>('/team') });
-export const useCalls = () => useQuery({ queryKey: ['calls'], queryFn: fetcher<Call[]>('/calls') });
+/** Calls that are ringing or going on. */
+export const useCallsNow = () => useQuery({ queryKey: ['calls', 'now'], queryFn: fetcher<Call[]>('/calls/now') });
+export const useCallLog = (query: { filter: string; q: string }) =>
+  useInfiniteQuery({
+    queryKey: ['calls', 'log', query],
+    queryFn: ({ pageParam }) => get<{ calls: Call[]; more: boolean; missed: number }>(`/calls?${queryText({ ...query, offset: pageParam })}`),
+    initialPageParam: 0,
+    getNextPageParam: (last, pages) => (last.more ? pages.reduce((sum, page) => sum + page.calls.length, 0) : undefined),
+    placeholderData: (before) => before,
+  });
+/** Whether this customer may be called. Asked again each time, because they can change their mind in WhatsApp. */
+export const useCalling = (chatId: string) => useQuery({ queryKey: ['calling', chatId], queryFn: fetcher<Calling>(`/conversations/${chatId}/calling`), staleTime: 0, gcTime: 0 });
 
 export interface Home {
   currency: string;
   today: { orders: number; revenue: number };
   yesterday: { orders: number; revenue: number };
-  unread: number; waiting: number; mine: number; toPack: number; toShip: number; unpaid: number;
+  unread: number; waiting: number; mine: number; missedCalls: number; toPack: number; toShip: number; unpaid: number;
   lowStock: { id: string; name: string; stock: number }[];
   replies: { used: number; free: number };
   cost: { byType: { category: string | null; count: number; amount: number | null }[]; total: number | null; currency: string };
@@ -78,8 +89,8 @@ export const useHome = () => useQuery({ queryKey: ['home'], queryFn: fetcher<Hom
 /** Which saved answers go out of date when something changes on the server. */
 const AFFECTS: Record<string, string[]> = {
   'conversation.changed': ['conversations', 'conversation', 'home'],
-  'contact.changed': ['contacts', 'contact', 'conversation', 'conversations', 'labels'],
-  'contact.removed': ['contacts', 'conversations', 'labels', 'home', 'orders'],
+  'contact.changed': ['contacts', 'contact', 'conversation', 'conversations', 'labels', 'calls', 'calling'],
+  'contact.removed': ['contacts', 'conversations', 'labels', 'home', 'orders', 'calls'],
   'labels.changed': ['labels', 'contacts', 'conversations', 'conversation'],
   'order.new': ['orders', 'order', 'home', 'reports', 'contact', 'conversation', 'carts'],
   'order.changed': ['orders', 'order', 'home', 'reports', 'contact', 'conversation'],
@@ -92,7 +103,7 @@ const AFFECTS: Record<string, string[]> = {
   'team.changed': ['team', 'session'],
   'alerts.changed': ['home'],
   'settings.changed': ['settings', 'session', 'home'],
-  'call.changed': ['calls', 'conversation'],
+  'call.changed': ['calls', 'calling', 'conversation', 'home', 'reports'],
 };
 
 function place(client: QueryClient, message: Message) {
@@ -126,7 +137,7 @@ export function useSync(openChat: string | null, notify: { sound: boolean; deskt
 
   const messageCame = async (message: Message) => {
     const watching = openChat === message.conversationId && document.hasFocus();
-    if (watching || message.direction !== 'in') return;
+    if (watching || message.direction !== 'in' || message.type === 'call') return;
     const chat = await get<ConversationDetails>(`/conversations/${message.conversationId}`).catch(() => null);
     if (!chat || chat.muted || chat.contact.blocked) return;
     announce(notify, chat.contact.name, chat.last?.text ?? 'New message', `/chats/${message.conversationId}`);
@@ -137,6 +148,14 @@ export function useSync(openChat: string | null, notify: { sound: boolean; deskt
     const text = `${order.contact.name}, ${money(order.total, order.currency)}`;
     toast(`${title}: ${text}`);
     announce(notify, title, text, `/orders/${order.id}`);
+  };
+
+  /** The ringing itself is up to the call window. */
+  const callCame = (call?: Call) => {
+    if (call?.direction !== 'in') return;
+    const path = `/chats/${call.conversationId}`;
+    if (call.status === 'ringing') announce({ ...notify, sound: false }, call.contact.name, 'is calling on WhatsApp', path);
+    if (call.status === 'missed') announce(notify, 'Missed call', call.contact.name, path);
   };
 
   useLive(({ type, data }: LiveEvent) => {
@@ -150,6 +169,7 @@ export function useSync(openChat: string | null, notify: { sound: boolean; deskt
       return;
     }
     if (type === 'order.new') orderCame(data.order);
+    if (type === 'call.changed') callCame(data.call);
     if (type === 'mode.changed' || type === 'reconnected') return void client.invalidateQueries();
     if (AFFECTS[type]) refresh(AFFECTS[type]);
   });

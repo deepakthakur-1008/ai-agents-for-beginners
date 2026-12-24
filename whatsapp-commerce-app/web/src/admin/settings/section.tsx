@@ -4,7 +4,7 @@ import type { Settings } from '../../lib/types';
 import { Button, useAction } from '../../ui/kit';
 import { useSettings } from '../data';
 
-type Section = 'store' | 'payments' | 'hours' | 'costs';
+type Section = 'store' | 'payments' | 'hours' | 'calls' | 'costs';
 
 /** One part of the settings to edit. Only what was changed is sent. */
 export function useSection<K extends Section>(section: K) {

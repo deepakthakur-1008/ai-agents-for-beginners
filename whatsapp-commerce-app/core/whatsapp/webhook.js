@@ -36,11 +36,13 @@ const INTERACTIVE = {
     }
     return { type: 'form_reply', title: body, values: response };
   },
-  call_permission_reply: ({ response, is_permanent: permanent, expiration_timestamp: until }) => ({
+  call_permission_reply: ({ response, is_permanent: permanent, expiration_timestamp: until, response_source: source }) => ({
     type: 'call_permission',
     allowed: response === 'accept',
     until: permanent ? null : until ? Number(until) * 1000 : null,
     permanent: Boolean(permanent),
+    // WhatsApp gives permission by itself when someone calls the shop, and takes it back after calls nobody answers.
+    ...(source === 'automatic' && { automatic: true }),
   }),
 };
 
@@ -81,6 +83,15 @@ const CONTENT = {
   }),
 };
 
+/** A kind of message this app does not know, or one that looks different than expected, still shows up in the chat. */
+function contentOf(type, message) {
+  try {
+    return CONTENT[type]?.(message) ?? { type: 'unsupported' };
+  } catch {
+    return { type: 'unsupported' };
+  }
+}
+
 const seconds = (value) => (value ? Number(value) * 1000 : Date.now());
 
 function person(contact, message) {
@@ -116,7 +127,7 @@ function readMessage(message, contacts) {
         kind: 'edit',
         ...base,
         target: message.edit?.original_message_id,
-        content: CONTENT[message.edit?.message?.type]?.(message.edit.message) ?? null,
+        content: message.edit?.message ? contentOf(message.edit.message.type, message.edit.message) : null,
       };
     case 'revoke':
       return { kind: 'revoke', ...base, target: message.revoke?.original_message_id };
@@ -124,7 +135,7 @@ function readMessage(message, contacts) {
       return {
         kind: 'message',
         ...base,
-        content: CONTENT[message.type]?.(message) ?? { type: 'unsupported' },
+        content: contentOf(message.type, message),
         replyTo: message.context?.id ?? null,
         forwarded: Boolean(message.context?.forwarded || message.context?.frequently_forwarded),
         product: message.context?.referred_product?.product_retailer_id ?? null,
@@ -154,7 +165,7 @@ const READERS = {
       to: { waId: message.to ?? null, bsuid: message.to_user_id ?? null, username: null, profileName: null },
       wamid: message.id,
       at: seconds(message.timestamp),
-      content: CONTENT[message.type]?.(message) ?? { type: 'unsupported' },
+      content: contentOf(message.type, message),
     })),
   user_preferences: (value) =>
     (value.user_preferences ?? []).map((item) => ({
@@ -191,9 +202,13 @@ const READERS = {
       at: seconds(call.timestamp),
       session: call.session ?? null,
       status: call.status ?? null,
-      duration: call.duration ?? null,
+      startedAt: call.start_time ? seconds(call.start_time) : null,
+      endedAt: call.end_time ? seconds(call.end_time) : null,
+      source: call.cta_payload ?? call.deeplink_payload ?? null,
+      recording: call.call_recording?.audio ? file(call.call_recording.audio) : null,
+      error: call.errors?.[0] ?? value.errors?.[0] ?? null,
     })),
-    ...(value.statuses ?? []).map((status) => ({ kind: 'call_status', callId: status.id, status: status.status })),
+    ...(value.statuses ?? []).map((status) => ({ kind: 'call_status', callId: status.id, status: status.status, at: seconds(status.timestamp) })),
   ],
   phone_number_quality_update: (value) => [
     { kind: 'quality', event: value.event, limit: value.current_limit ?? value.max_daily_conversations_per_business ?? null },

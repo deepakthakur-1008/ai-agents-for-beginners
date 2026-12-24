@@ -94,11 +94,17 @@ a.list-row:hover, button.list-row:hover { background: var(--hover); }
 .pick-file > svg { width: 26px; height: 26px; }
 
 /* The call window */
-.call-card { position: fixed; z-index: 30; top: 16px; left: 50%; transform: translateX(-50%); display: flex; align-items: center; gap: 20px; padding: 12px 14px; border-radius: 18px; background: #10271f; color: #fff; box-shadow: var(--shadow); max-width: calc(100vw - 24px); }
-.call-who { display: flex; align-items: center; gap: 12px; border: 0; background: none; text-align: left; }
+.call-stack { position: fixed; inset: 14px 0 auto; width: fit-content; max-width: calc(100vw - 24px); margin: 0 auto; padding: 0; border: 0; background: none; color: #fff; overflow: visible; }
+.call-stack:popover-open { display: grid; gap: 8px; }
+.call-card { display: flex; align-items: center; justify-content: space-between; gap: 22px; min-width: min(340px, calc(100vw - 24px)); padding: 11px 13px; border-radius: 18px; background: #10271f; box-shadow: var(--shadow); }
+.call-card.urgent { background: #17543f; }
+.call-who { display: flex; align-items: center; gap: 12px; min-width: 0; padding: 0; border: 0; background: none; color: inherit; text-align: left; }
+.call-who > span:last-child { min-width: 0; }
 .call-who strong, .call-who small { display: block; }
-.call-who small { opacity: 0.8; font-variant-numeric: tabular-nums; }
-.call-card > div { display: flex; gap: 10px; align-items: center; }
+.call-who strong { overflow: hidden; text-overflow: ellipsis; }
+.call-who small { opacity: 0.85; font-variant-numeric: tabular-nums; }
+.call-card > div { display: flex; flex: none; gap: 10px; align-items: center; }
+.call-stack :focus-visible { outline-color: #9fd6ff; }
 .call-card .icon-btn { color: #fff; }
 .call-card .icon-btn:hover, .call-card .icon-btn.on { background: rgb(255 255 255 / 16%); color: #fff; }
 .round { display: grid; place-items: center; width: 46px; height: 46px; border: 0; border-radius: 50%; color: #fff; }

@@ -39,6 +39,12 @@ export function mediaService({ db, now, files }) {
     return id;
   }
 
+  async function remove(id) {
+    db.run('DELETE FROM media WHERE id = ?', id);
+    db.run('DELETE FROM meta_uploads WHERE source = ?', id);
+    await files.remove(id);
+  }
+
   return {
     row,
     save,
@@ -73,10 +79,17 @@ export function mediaService({ db, now, files }) {
       return { id, kind, mime: type, filename: oneLine(filename, 200), size: data.length };
     },
 
-    async remove(id) {
-      db.run('DELETE FROM media WHERE id = ?', id);
-      db.run('DELETE FROM meta_uploads WHERE source = ?', id);
-      await files.remove(id);
+    remove,
+
+    /** Deletes files that belonged to deleted chats, unless the shop or another chat still shows them. */
+    async removeUnused(ids) {
+      const list = JSON.stringify([...new Set(ids)]);
+      const gone = db.all(
+        `SELECT id FROM media WHERE is_public = 0 AND id IN (SELECT value FROM json_each(?))
+           AND id NOT IN (SELECT json_extract(content, '$.media') FROM messages WHERE json_extract(content, '$.media') IN (SELECT value FROM json_each(?)))`,
+        list, list,
+      );
+      for (const { id } of gone) await remove(id);
     },
   };
 }

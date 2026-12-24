@@ -81,6 +81,20 @@ export function createCore({
       const digits = (mode === 'live' && displayPhone.replace(/\D/g, '')) || normalizePhone(phone, country);
       return digits ? `https://wa.me/${digits}${query}` : null;
     },
+    /**
+     * Where "call us" leads: the practice phone, a free call on WhatsApp once a number is connected, or
+     * until then an ordinary phone call. WhatsApp's own link only opens on phones and tablets.
+     */
+    callLink(from = 'link') {
+      const { mode, displayPhone } = core.settings.get('whatsapp');
+      const { phone, country } = core.settings.get('store');
+      const digits = normalizePhone(phone, country);
+      const ordinary = digits ? `tel:+${digits}` : null;
+      const own = mode === 'live' && displayPhone.replace(/\D/g, '');
+      if (!core.settings.get('calls').enabled) return { whatsapp: null, phone: ordinary };
+      if (core.practising()) return { whatsapp: '/phone?call=1', phone: ordinary };
+      return { whatsapp: own ? `https://wa.me/call/${own}?biz_payload=${encodeURIComponent(from)}` : null, phone: ordinary };
+    },
   });
 
   const add = (name, service) => {
@@ -127,10 +141,13 @@ export function createCore({
 
   const HANDLERS = {
     message(event) {
+      const permission = event.content.type === 'call_permission' ? event.content : null;
+      // WhatsApp changed this by itself. The customer did not write anything.
+      if (permission?.automatic) return core.calls.automaticPermission(core.contacts.resolve(event.from), permission);
       const received = core.messages.receive(event);
-      if (!received) return;
-      if (event.content.type === 'call_permission') core.calls.savePermission(received.contact.id, event.content);
-      followUp(received);
+      if (!received) return undefined;
+      if (permission) core.calls.savePermission(received.contact.id, permission);
+      return followUp(received);
     },
     echo(event) {
       const message = core.messages.echo(event);
@@ -170,7 +187,12 @@ export function createCore({
     for (const event of readWebhook(payload)) {
       // One Meta app can serve several numbers. Only listen to ours.
       if (event.phoneNumberId && event.phoneNumberId !== own) continue;
-      HANDLERS[event.kind]?.(event);
+      try {
+        HANDLERS[event.kind]?.(event);
+      } catch (error) {
+        // One event that cannot be read must not hold up the others, or make Meta send all of them again.
+        log.error(error);
+      }
     }
     if (mode === 'live' && now() - (webhookAt ?? 0) > HOUR / 6) core.settings.save('whatsapp', { webhookAt: now() });
   }
@@ -195,8 +217,10 @@ export function createCore({
     /** Runs whatever is due. Call it about once a second. */
     async tick() {
       await Promise.all([core.jobs.runDue(), core.campaigns.work()]).catch((error) => log.error(error));
+      core.calls.sweep();
       if (now() - lastCleanup > HOUR) {
         lastCleanup = now();
+        await core.calls.forgetOld().catch((error) => log.error(error));
         db.run('DELETE FROM early_statuses WHERE received_at < ?', now() - HOUR);
         db.run('DELETE FROM sessions WHERE expires_at < ?', now());
         db.run('DELETE FROM otps WHERE expires_at < ?', now() - HOUR);

@@ -85,7 +85,7 @@ export function ChatList({ openId, onJump }: { openId: string | null; onJump: (i
           </div>
         </>
       )}
-      {dialog === 'new' && <PickCustomer title="New chat" action="Start a chat with" onClose={() => setDialog(null)} onPick={(id) => (setDialog(null), open(id))} />}
+      {dialog === 'new' && <PickCustomer title="New chat" action="Start a chat with" onClose={() => setDialog(null)} onPick={(chat) => (setDialog(null), open(chat.id))} />}
       {dialog === 'starred' && <Starred onClose={() => setDialog(null)} onOpen={(m) => (setDialog(null), open(m.conversationId, m.id))} />}
     </section>
   );

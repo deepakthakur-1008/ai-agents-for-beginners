@@ -64,11 +64,12 @@ export function clip(text, max) {
   return [...value].length <= max ? value : `${[...value].slice(0, max - 1).join('').trimEnd()}…`;
 }
 
-/** Replaces {name} style placeholders. Unknown placeholders are left out. */
+/** Replaces {name} style placeholders. Unknown ones are left out, together with the space or comma before them. */
 export const fill = (text, values) =>
   String(text ?? '')
     .replace(/\{(\w+)\}/g, (_, key) => values[key] ?? '')
     .replace(/[ \t]+([,.!?])/g, '$1')
+    .replace(/,([.!?])/g, '$1')
     .replace(/[ \t]{2,}/g, ' ')
     .trim();
 

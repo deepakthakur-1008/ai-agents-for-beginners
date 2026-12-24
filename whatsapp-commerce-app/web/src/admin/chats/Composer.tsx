@@ -9,6 +9,7 @@ import { useMedia, useNow } from '../../lib/hooks';
 import { recordVoice, type Recorder } from '../../lib/media';
 import type { ConversationDetails, Message } from '../../lib/types';
 import { Button, IconButton, Popover, Segmented, cx, toast, toastError } from '../../ui/kit';
+import { callCustomer } from '../calls';
 import { useMe, useQuickReplies } from '../data';
 import { AskCustomer, SendContact, SendFiles, SendLocation } from './attach';
 import { CreateOrder, SendProducts } from './selling';
@@ -17,7 +18,7 @@ import { SendInteractive } from './SendInteractive';
 import { SendTemplate } from './SendTemplate';
 import { Stickers } from './Stickers';
 
-type Panel = 'products' | 'order' | 'interactive' | 'location' | 'contact' | 'template' | 'ask-location' | 'ask-address' | 'ask-call';
+type Panel = 'products' | 'order' | 'interactive' | 'location' | 'contact' | 'template' | 'ask-location' | 'ask-address';
 
 // What was typed in each chat stays there while you look at another one.
 const drafts = new Map<string, string>();
@@ -165,7 +166,7 @@ export function Composer({ chat, replyTo, onReplyDone }: { chat: ConversationDet
     { label: 'Contact', icon: ContactIcon, onSelect: () => setPanel('contact') },
     { label: 'Ask for location', icon: MapPinned, onSelect: () => setPanel('ask-location') },
     ...(store.country === 'IN' ? [{ label: 'Ask for address', icon: House, onSelect: () => setPanel('ask-address') }] : []),
-    { label: 'Ask to call', icon: PhoneCall, onSelect: () => setPanel('ask-call') },
+    { label: 'Call, or ask to', icon: PhoneCall, onSelect: () => callCustomer(id, contact.name) },
   ];
 
   const tabs = (
@@ -272,7 +273,7 @@ export function Composer({ chat, replyTo, onReplyDone }: { chat: ConversationDet
       {panel === 'location' && <SendLocation {...shared} deliver={deliver} />}
       {panel === 'contact' && <SendContact {...shared} deliver={deliver} />}
       {panel === 'template' && <SendTemplate {...shared} />}
-      {panel?.startsWith('ask-') && <AskCustomer {...shared} what={panel.slice(4) as 'location' | 'address' | 'call'} deliver={deliver} />}
+      {panel?.startsWith('ask-') && <AskCustomer {...shared} what={panel.slice(4) as 'location' | 'address'} deliver={deliver} />}
     </div>
   );
 }

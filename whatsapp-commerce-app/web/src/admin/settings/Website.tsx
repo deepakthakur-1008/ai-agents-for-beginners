@@ -1,5 +1,6 @@
 import { Download, ExternalLink, Link2 } from 'lucide-react';
 import { useState } from 'react';
+import { Link } from 'wouter';
 import { post } from '../../lib/api';
 import { Button, Field, Input, Segmented, copy, toastError, useAction } from '../../ui/kit';
 import { useMe, useSettings } from '../data';
@@ -36,7 +37,7 @@ function Code({ text, name, children }: { text: string; name: string; children: 
 export function WebsiteSettings() {
   const { connected, practising, owner } = useMe();
   const { data, refetch } = useSettings();
-  const { publicUrl, chatLink, store, whatsapp } = data!;
+  const { publicUrl, chatLink, callLink, store, whatsapp } = data!;
   const [text, setText] = useState('Hi, I have a question.');
   const [button, setButton] = useState({ label: 'Chat with us', text: 'Hi, I am on your website and have a question.', side: 'right' });
   const [catalog, setCatalog] = useState(whatsapp.catalogId);
@@ -44,7 +45,9 @@ export function WebsiteSettings() {
     await post('/connection', { catalogId: catalog });
     await refetch();
   }, 'Saved');
-  const chat = chatLink && `${chatLink.split('?')[0]}?text=${encodeURIComponent(text)}`;
+  // The practice phone lives in this app, so its link needs the address in front.
+  const whole = (link: string) => (link.startsWith('/') ? publicUrl + link : link);
+  const chat = chatLink && whole(`${chatLink.split('?')[0]}?text=${encodeURIComponent(text)}`);
   const quote = (value: string) => value.replaceAll('&', '&amp;').replaceAll('"', '&quot;');
   const snippet = `<script src="${publicUrl}/widget.js" data-label="${quote(button.label)}" data-text="${quote(button.text)}" data-side="${button.side}" async></script>`;
   return (
@@ -54,6 +57,11 @@ export function WebsiteSettings() {
       </Panel>
       <Panel title="Chat with you" text={practising ? 'While you practise, this opens the practice phone. Once your shop is open it opens WhatsApp.' : connected ? 'Opens WhatsApp with your number, and a first message ready to send.' : 'Opens WhatsApp with the phone number from your shop details. You answer on your own phone.'}>
         {chat ? <Code text={chat} name="chat-qr-code.png"><Field label="First message"><Input value={text} onChange={(event) => setText(event.target.value)} maxLength={200} /></Field></Code> : <p className="hint">Add your phone number under Shop details to get this link.</p>}
+      </Panel>
+      <Panel title="Call you" text={practising ? 'While you practise, this opens the practice phone and asks to call.' : 'Starts a call to you on WhatsApp. Good for a sign, a parcel or your email signature.'}>
+        {callLink
+          ? <Code text={whole(callLink)} name="call-qr-code.png"><p>Customers call for free. The link works on phones and tablets, not in WhatsApp on a computer.</p></Code>
+          : <p className="hint">{connected || practising ? 'Calls are switched off.' : 'You get this link once WhatsApp is connected.'}{(connected || practising) && owner && <> <Link href="/settings/calls">Switch them on</Link></>}</p>}
       </Panel>
       {owner && (
         <>

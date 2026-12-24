@@ -1,5 +1,5 @@
 import {
-  Banknote, ChevronRight, CircleCheck, Coffee, Hand, MessageCircle, Package, PackageCheck, PackageX, Smartphone, Sparkles, Store, TriangleAlert, X, type LucideIcon,
+  Banknote, ChevronRight, CircleCheck, Coffee, Hand, MessageCircle, Package, PackageCheck, PackageX, PhoneMissed, Smartphone, Sparkles, Store, TriangleAlert, X, type LucideIcon,
 } from 'lucide-react';
 import { useState, type ReactNode } from 'react';
 import { Link } from 'wouter';
@@ -86,6 +86,7 @@ function Banner({ onOpen }: { onOpen: () => void }) {
 function NeedsYou({ home }: { home: Home }) {
   const rows: { icon: LucideIcon; text: string; to: string; strong?: boolean }[] = [];
   if (home.waiting) rows.push({ icon: Hand, text: `${plural(home.waiting, 'customer is', 'customers are')} waiting for a person`, to: '/chats?show=waiting', strong: true });
+  if (home.missedCalls) rows.push({ icon: PhoneMissed, text: `${plural(home.missedCalls, 'customer')} called and got no answer`, to: '/calls?show=missed', strong: true });
   if (home.unread) rows.push({ icon: MessageCircle, text: `${plural(home.unread, 'chat')} to read`, to: '/chats?show=unread' });
   if (home.toPack) rows.push({ icon: Package, text: `${plural(home.toPack, 'order')} to pack`, to: '/orders?show=confirmed' });
   if (home.toShip) rows.push({ icon: PackageCheck, text: `${plural(home.toShip, 'order')} to send`, to: '/orders?show=packed' });

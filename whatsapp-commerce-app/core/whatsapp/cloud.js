@@ -131,7 +131,8 @@ export function cloudApi({ fetch, config, timeout = 20_000 }) {
       return all;
     },
     createTemplate: (definition) => request('POST', `${account()}/message_templates`, { json: definition }),
-    deleteTemplate: (name) => request('DELETE', `${account()}/message_templates`, { query: { name } }),
+    /** With only a name, Meta would delete the template in every language. */
+    deleteTemplate: (name, id) => request('DELETE', `${account()}/message_templates`, { query: { name, hsm_id: id } }),
 
     /** Uploads a sample file, which Meta needs before it approves a template with a picture. */
     async sampleHandle(bytes, mime, filename) {
@@ -192,8 +193,9 @@ export function cloudApi({ fetch, config, timeout = 20_000 }) {
 
     call: (action, details) =>
       request('POST', `${number()}/calls`, { json: { messaging_product: 'whatsapp', action, ...details } }),
-    canBeCalled: async () => (await request('GET', `${number()}/settings`)).calling?.status?.toUpperCase() === 'ENABLED',
-    setCalling: (enabled) =>
-      request('POST', `${number()}/settings`, { json: { calling: { status: enabled ? 'ENABLED' : 'DISABLED' } } }),
+    /** Whether this customer may be called, and whether they may be asked. Null when there is nobody to ask. */
+    callPermission: ({ waId, bsuid }) =>
+      request('GET', `${number()}/call_permissions`, { query: waId ? { user_wa_id: waId } : { recipient: bsuid } }),
+    saveCalling: (calling) => request('POST', `${number()}/settings`, { json: { calling } }),
   };
 }

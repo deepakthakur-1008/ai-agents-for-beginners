@@ -1,0 +1,21 @@
+.call-day { display: grid; gap: 10px; }
+.call-day h2 { font-size: 15.5px; color: var(--ink-2); }
+.call-row { grid-template-columns: 44px minmax(0, 1fr) auto auto; padding-block: 9px; }
+.call-row .end { display: flex; align-items: center; gap: 12px; color: var(--ink-3); font-size: 14px; font-variant-numeric: tabular-nums; }
+.call-person { min-width: 0; padding: 4px 0; border: 0; border-radius: 8px; background: none; color: inherit; text-align: left; }
+.call-person:hover strong { text-decoration: underline; text-underline-offset: 3px; }
+.call-person small { display: flex; align-items: center; gap: 7px; }
+.call-person small span { overflow: hidden; text-overflow: ellipsis; }
+.call-person svg { width: 15px; height: 15px; flex: none; }
+.call-row.missed svg[role='img'], .call-row.open strong { color: var(--danger-ink); }
+.call-row.in svg[role='img'] { color: var(--primary); }
+.call-buttons { display: flex; }
+.call-recording { display: flex; align-items: center; gap: 8px; padding: 0 18px 12px 78px; }
+.call-recording .player { flex: 1; max-width: 420px; }
+@media (max-width: 760px) {
+  .call-row { grid-template-columns: 44px minmax(0, 1fr) auto; gap: 4px 12px; }
+  .call-row .end { grid-column: 3; grid-row: 1; flex-direction: column; align-items: flex-end; gap: 2px; }
+  .call-row .call-person { grid-row: 1; }
+  .call-buttons { grid-column: 1 / -1; justify-content: flex-end; margin: -4px -8px -6px 0; }
+  .call-recording { padding: 0 14px 12px; }
+}

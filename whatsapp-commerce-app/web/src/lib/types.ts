@@ -24,7 +24,6 @@ export interface Contact {
   createdAt: number;
   orders?: number;
   spent?: number;
-  canCall?: boolean;
   conversationId?: Id | null;
   lastMessageAt?: number | null;
   recentOrders?: Order[];
@@ -84,6 +83,9 @@ export interface Content {
   allowed?: boolean;
   status?: string;
   callId?: Id;
+  recording?: Id;
+  /** A template that ends with WhatsApp's own question whether the shop may call. */
+  callRequest?: boolean;
   sku?: string;
   forwarded?: boolean;
   /** Code of the product a customer was looking at when they wrote. */
@@ -219,6 +221,7 @@ export interface Template {
   text: string;
   footer: string;
   buttons: Choice[];
+  callRequest: boolean;
   variables: { key: string; name: string; label: string; example: string }[];
 }
 
@@ -258,12 +261,39 @@ export interface Call {
   id: Id;
   direction: 'in' | 'out';
   status: 'ringing' | 'active' | 'missed' | 'declined' | 'ended' | 'failed';
+  /** What happened, in words. */
+  text: string;
   conversationId: Id;
-  contact: { id: Id; name: string };
+  contact: { id: Id; name: string; phone: string; practice: boolean };
   handledBy: Id | null;
+  /** The button or link the customer used, in words. */
+  source: string;
   startedAt: number;
   connectedAt: number | null;
+  endedAt: number | null;
+  recording: Id | null;
+  /** The other side's half of the connection. Only while the call goes on. */
   session: { sdp_type: 'offer' | 'answer'; sdp: string } | null;
+  /** The customer's phone is ringing. */
+  rings: boolean;
+  /** Missed, and nobody has got back to them yet. Only in the call list. */
+  open?: boolean;
+}
+
+/** Whether a customer may be called, and if not, how to get there. */
+export interface Calling {
+  on: boolean;
+  problem: 'blocked' | 'practice' | 'offline' | null;
+  allowed: boolean;
+  permanent: boolean;
+  until: number | null;
+  askedAt: number | null;
+  askAgainAt: number | null;
+  canAsk: boolean;
+  /** Our calls in a row that they did not pick up. */
+  unanswered: number;
+  how: 'question' | 'template' | null;
+  phone: string;
 }
 
 export type ShopStatus = 'practice' | 'open' | 'paused';
@@ -294,6 +324,14 @@ export interface Settings {
     stripe: { enabled: boolean; secretKey: boolean | string; webhookSecret: boolean | string };
   };
   hours: { enabled: boolean; days: Record<string, Day | null> };
+  calls: {
+    enabled: boolean;
+    button: boolean;
+    hours: 'shop' | 'always';
+    callback: boolean;
+    missed: { enabled: boolean; text: string };
+    recording: { enabled: boolean; reason: string; language: string };
+  };
   automations: {
     menu: { enabled: boolean; text: string };
     away: { enabled: boolean; text: string };
@@ -302,9 +340,11 @@ export interface Settings {
     review: { enabled: boolean; hours: number };
   };
   inbox: { readReceipts: boolean };
-  costs: { currency: string; marketing: number | null; utility: number | null; authentication: number | null; service: number | null };
+  costs: { currency: string; marketing: number | null; utility: number | null; authentication: number | null; service: number | null; calls: number | null };
   publicUrl: string;
   chatLink: string | null;
+  /** Starts a call on WhatsApp, or on the practice phone. */
+  callLink: string | null;
   /** Payment companies that are switched on with keys that only take pretend money. */
   testKeys: string[];
 }

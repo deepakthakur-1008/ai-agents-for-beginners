@@ -7,12 +7,12 @@ import { Avatar, Button, Dialog, Field, Input, useAction } from '../ui/kit';
 import { useContacts } from './data';
 
 /** Finds a customer by name or number, or adds a new one, and opens their chat. */
-export function PickCustomer({ title, action, onClose, onPick }: { title: string; action: string; onClose: () => void; onPick: (chatId: string) => void }) {
+export function PickCustomer({ title, action, onClose, onPick }: { title: string; action: string; onClose: () => void; onPick: (chat: Conversation) => void }) {
   const [q, setQ] = useState('');
   const [name, setName] = useState('');
   const { data } = useContacts({ q: useDebounced(q.trim()), limit: 30 });
   const isPhone = /^[+\d][\d\s()-]{6,}$/.test(q.trim());
-  const [start, busy] = useAction(async (body: Record<string, string>) => onPick((await post<Conversation>('/conversations', body)).id));
+  const [start, busy] = useAction(async (body: Record<string, string>) => onPick(await post<Conversation>('/conversations', body)));
   return (
     <Dialog title={title} onClose={onClose}>
       <div className="form">

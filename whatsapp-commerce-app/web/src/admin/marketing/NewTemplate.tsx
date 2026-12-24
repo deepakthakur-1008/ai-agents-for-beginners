@@ -10,7 +10,12 @@ const DETAILS: [string, string][] = [['name', 'Customer’s name'], ['store', 'S
 const LANGUAGES = ['en', 'en_GB', 'en_US', 'hi', 'bn', 'gu', 'kn', 'ml', 'mr', 'pa', 'ta', 'te', 'ur', 'ar', 'id', 'ms', 'es', 'es_MX', 'pt_BR', 'pt_PT', 'fr', 'de', 'it', 'nl', 'tr', 'ru', 'sw', 'ha', 'zu', 'af', 'vi', 'th', 'zh_CN', 'ja', 'ko'];
 const languages = new Intl.DisplayNames('en', { type: 'language' });
 
-interface NewButton { type: 'QUICK_REPLY' | 'URL' | 'PHONE_NUMBER'; title: string; value: string }
+interface NewButton { type: 'QUICK_REPLY' | 'URL' | 'PHONE_NUMBER' | 'VOICE_CALL'; title: string; value: string }
+/** What each kind of button needs besides its text. */
+const NEEDS: Partial<Record<NewButton['type'], { label: string; example: string }>> = {
+  URL: { label: 'Web address', example: 'https://' },
+  PHONE_NUMBER: { label: 'Phone number', example: '+91 98765 43210' },
+};
 
 export function NewTemplate({ onClose }: { onClose: () => void }) {
   const { connected, store } = useMe();
@@ -19,6 +24,7 @@ export function NewTemplate({ onClose }: { onClose: () => void }) {
   const [form, setForm] = useState({ name: '', category: 'MARKETING', language: 'en', header: 'none', heading: '', photo: '', text: '', footer: '' });
   const [examples, setExamples] = useState<Record<string, string>>({ name: 'Asha', store: store.name });
   const [buttons, setButtons] = useState<NewButton[]>([{ type: 'QUICK_REPLY', title: 'Stop offers', value: '' }]);
+  const [asksToCall, setAsksToCall] = useState(false);
   const change = (values: Partial<typeof form>) => setForm((now) => ({ ...now, ...values }));
   const names = [...new Set([...form.text.matchAll(/\{\{(\w+)\}\}/g)].map((m) => m[1]!))];
   const insert = (name: string) => {
@@ -43,6 +49,7 @@ export function NewTemplate({ onClose }: { onClose: () => void }) {
       footer: form.footer,
       header: form.header === 'text' ? { type: 'text', text: form.heading } : form.header === 'image' ? { type: 'image', media: form.photo } : undefined,
       examples,
+      callRequest: asksToCall,
       buttons: buttons.map((b) => ({ type: b.type, title: b.title, url: b.type === 'URL' ? (/^https?:\/\//.test(b.value) ? b.value : `https://${b.value}`) : undefined, phone: b.type === 'PHONE_NUMBER' ? b.value : undefined })),
     });
     toast(!connected ? 'Template added' : template.status === 'APPROVED' ? 'Approved. You can use it now.' : 'Sent to WhatsApp. It usually takes a few minutes to be approved.');
@@ -83,22 +90,32 @@ export function NewTemplate({ onClose }: { onClose: () => void }) {
           )}
           <div className="form tight">
             <h3>Buttons</h3>
-            {buttons.map((button, index) => (
-              <div key={index} className="with-remove">
-                <Select aria-label={`Kind of button ${index + 1}`} value={button.type} onChange={(event) => setButton(index, { type: event.target.value as NewButton['type'] })}>
-                  <option value="QUICK_REPLY">Answer</option><option value="URL">Open a page</option><option value="PHONE_NUMBER">Call</option>
-                </Select>
-                <Input aria-label={`Text of button ${index + 1}`} placeholder="Text on the button" maxLength={25} value={button.title} onChange={(event) => setButton(index, { title: event.target.value })} />
-                {button.type !== 'QUICK_REPLY' && <Input aria-label={button.type === 'URL' ? 'Web address' : 'Phone number'} placeholder={button.type === 'URL' ? 'https://' : '+91 98765 43210'} value={button.value} onChange={(event) => setButton(index, { value: event.target.value })} />}
-                <IconButton label="Remove button" icon={Trash2} onClick={() => setButtons(buttons.toSpliced(index, 1))} />
-              </div>
-            ))}
-            {buttons.length < 5 && <Button small kind="quiet" icon={Plus} onClick={() => setButtons([...buttons, { type: 'URL', title: 'Shop now', value: `${location.origin}/shop` }])}>Add a button</Button>}
-            {form.category === 'MARKETING' && !buttons.some((b) => /stop/i.test(b.title)) && <p className="hint">Keep a “Stop offers” button. People who cannot stop offers block you instead, and WhatsApp then limits your number.</p>}
+            <Segmented label="Buttons" value={asksToCall ? 'ask' : 'own'} onChange={(value) => setAsksToCall(value === 'ask')} options={[{ value: 'own', label: 'Your own' }, { value: 'ask', label: 'Ask if you may call' }]} wrap />
+            {asksToCall ? <p className="hint">WhatsApp adds its own question. The customer can allow calls for 7 days, allow them for always, or say no. Say in your message why you want to call.</p> : (
+              <>
+                {buttons.map((button, index) => {
+                  const needs = NEEDS[button.type];
+                  return (
+                    <div key={index} className="with-remove">
+                      <Select aria-label={`Kind of button ${index + 1}`} value={button.type} onChange={(event) => setButton(index, { type: event.target.value as NewButton['type'], value: '' })}>
+                        <option value="QUICK_REPLY">Answer</option><option value="URL">Open a page</option>
+                        <option value="VOICE_CALL" disabled={buttons.some((b, other) => b.type === 'VOICE_CALL' && other !== index)}>Call on WhatsApp</option>
+                        <option value="PHONE_NUMBER">Call a phone number</option>
+                      </Select>
+                      <Input aria-label={`Text of button ${index + 1}`} placeholder="Text on the button" maxLength={button.type === 'VOICE_CALL' ? 20 : 25} value={button.title} onChange={(event) => setButton(index, { title: event.target.value })} />
+                      {needs && <Input aria-label={needs.label} placeholder={needs.example} value={button.value} onChange={(event) => setButton(index, { value: event.target.value })} />}
+                      <IconButton label="Remove button" icon={Trash2} onClick={() => setButtons(buttons.toSpliced(index, 1))} />
+                    </div>
+                  );
+                })}
+                {buttons.length < 5 && <Button small kind="quiet" icon={Plus} onClick={() => setButtons([...buttons, { type: 'URL', title: 'Shop now', value: `${location.origin}/shop` }])}>Add a button</Button>}
+                {form.category === 'MARKETING' && !buttons.some((b) => /stop/i.test(b.title)) && <p className="hint">Keep a “Stop offers” button. People who cannot stop offers block you instead, and WhatsApp then limits your number.</p>}
+              </>
+            )}
           </div>
           <Field label="Small print" optional><Input value={form.footer} maxLength={60} onChange={(event) => change({ footer: event.target.value })} /></Field>
         </div>
-        <Preview message={{ type: 'template', text: filled || 'Your message', header, footer: form.footer || undefined, buttons: buttons.filter((b) => b.title).map((b) => ({ type: b.type, title: b.title, url: b.value, phone: b.value })) }} />
+        <Preview message={{ type: 'template', text: filled || 'Your message', header, footer: form.footer || undefined, callRequest: asksToCall, buttons: buttons.filter((b) => b.title).map((b) => ({ type: b.type, title: b.title, url: b.value, phone: b.value })) }} />
       </div>
     </Dialog>
   );

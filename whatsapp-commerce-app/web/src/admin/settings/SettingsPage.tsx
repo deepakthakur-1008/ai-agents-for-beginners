@@ -1,9 +1,10 @@
-import { ChevronLeft, ChevronRight, Clock3, Coins, CreditCard, DatabaseBackup, Globe, IdCard, KeyRound, PlugZap, Store, UsersRound, type LucideIcon } from 'lucide-react';
+import { ChevronLeft, ChevronRight, Clock3, Coins, CreditCard, DatabaseBackup, Globe, IdCard, KeyRound, PhoneCall, PlugZap, Store, UsersRound, type LucideIcon } from 'lucide-react';
 import type { ComponentType } from 'react';
 import { Link } from 'wouter';
 import { useMedia } from '../../lib/hooks';
 import { Loading, Problem, cx } from '../../ui/kit';
 import { useMe, useSettings } from '../data';
+import { CallSettings } from './Calls';
 import { ConnectSettings } from './Connect';
 import { DataSettings } from './Data';
 import { PaymentSettings } from './Payments';
@@ -30,7 +31,8 @@ const GROUPS: { title: string; tabs: Tab[] }[] = [
     tabs: [
       { id: 'whatsapp', label: 'Connection', text: 'Your WhatsApp number', icon: PlugZap, page: ConnectSettings },
       { id: 'profile', label: 'Business profile', text: 'What customers see about you', icon: IdCard, page: ProfileSettings },
-      { id: 'costs', label: 'Message prices', text: 'What Meta charges', icon: Coins, page: CostSettings },
+      { id: 'calls', label: 'Calls', text: 'When customers can call you', icon: PhoneCall, page: CallSettings },
+      { id: 'costs', label: 'Prices', text: 'What Meta charges', icon: Coins, page: CostSettings },
     ],
   },
   {

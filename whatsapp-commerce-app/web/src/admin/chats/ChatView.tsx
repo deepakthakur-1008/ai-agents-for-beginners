@@ -9,8 +9,8 @@ import { api, get, mediaUrl, patch, post, remove } from '../../lib/api';
 import { duration } from '../../lib/format';
 import { useMedia, useNow, useStored } from '../../lib/hooks';
 import type { Conversation, ConversationDetails, Message } from '../../lib/types';
-import { Avatar, Button, Dialog, IconButton, Loading, Menu, Problem, ask, toast, toastError } from '../../ui/kit';
-import { startCall } from '../calls';
+import { Avatar, Button, Dialog, IconButton, Loading, Menu, Problem, ask, toast, toastError, useModal } from '../../ui/kit';
+import { callCustomer } from '../calls';
 import { useConversation, useMe, useThread, type ThreadData } from '../data';
 import { Composer } from './Composer';
 import { Details } from './Details';
@@ -108,7 +108,7 @@ export function ChatView({ id, crowded, jumpTo, onJumped }: { id: string; crowde
             <Avatar name={contact.name} size={42} />
             <span><strong>{contact.name}</strong><Subtitle chat={data} /></span>
           </button>
-          <IconButton label="Call" icon={Phone} onClick={() => startCall(data)} />
+          <IconButton label="Call" icon={Phone} onClick={() => callCustomer(id, contact.name)} />
           <IconButton label="Customer details" icon={PanelRight} active={showDetails} onClick={toggleDetails} />
           <Menu
             trigger={<IconButton label="More" icon={EllipsisVertical} />}
@@ -146,6 +146,7 @@ export function ChatView({ id, crowded, jumpTo, onJumped }: { id: string; crowde
           onOpen={setPhoto}
           onReload={(m) => void post(`/messages/${m.id}/file`).catch(toastError)}
           onRetry={(m) => void post(`/messages/${m.id}/retry`).catch(toastError)}
+          onCall={() => callCustomer(id, contact.name)}
           onContact={(person) => void post<Conversation>('/conversations', person).then((c) => go(`/chats/${c.id}`), toastError)}
           menuOf={(m) => <MessageMenu message={m} chat={data} onReply={() => setReplyTo(m)} />}
         />
@@ -199,9 +200,7 @@ function PhotoViewer({ first, messages, onClose }: { first: Message; messages: M
   const photos = messages.filter((m) => m.type === 'image' && m.content.media && !m.deleted);
   const [at, setAt] = useState(Math.max(0, photos.findIndex((m) => m.id === first.id)));
   const box = useRef<HTMLDialogElement>(null);
-  useEffect(() => {
-    box.current!.showModal();
-  }, []);
+  useModal(box);
   const photo = photos[at] ?? first;
   const step = (by: number) => setAt((now) => Math.min(photos.length - 1, Math.max(0, now + by)));
   return (

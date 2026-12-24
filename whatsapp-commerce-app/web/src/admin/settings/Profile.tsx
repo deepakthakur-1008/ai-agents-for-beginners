@@ -7,7 +7,7 @@ import { Button, Field, Input, Loading, Problem, Select, Switch, TextArea, toast
 import { useMe, useSettings } from '../data';
 import { Panel } from './section';
 
-interface Profile { about?: string; description?: string; address?: string; email?: string; websites?: string[]; vertical?: string; calling: boolean }
+interface Profile { about?: string; description?: string; address?: string; email?: string; websites?: string[]; vertical?: string }
 
 const KINDS: [string, string][] = [
   ['RETAIL', 'Shop'], ['APPAREL', 'Clothing'], ['BEAUTY', 'Beauty and spa'], ['GROCERY', 'Grocery'], ['RESTAURANT', 'Restaurant or café'], ['HEALTH', 'Health'], ['EDU', 'Education'], ['PROF_SERVICES', 'Professional services'],
@@ -43,10 +43,6 @@ function Loaded({ profile, refetch }: { profile: Profile; refetch: () => Promise
     await api('PUT', '/profile', { photo: id });
   }, !connected ? 'Photo saved' : 'Photo changed. WhatsApp can take a few minutes to show it.');
   const [greet, greeting] = useAction(() => post('/profile/greeting'), 'Added to new chats');
-  const [call, calling] = useAction(async (enabled: boolean) => {
-    await post('/profile/calling', { enabled });
-    await refetch();
-  });
   return (
     <>
       <Panel title="What customers see" text={`When they tap ${store.name} at the top of the chat.`} action={<Button small icon={Camera} busy={uploading} onClick={() => picker.current!.click()}>Change photo</Button>}>
@@ -67,13 +63,6 @@ function Loaded({ profile, refetch }: { profile: Profile; refetch: () => Promise
         <div className="buttons"><Button busy={greeting} onClick={greet}>Add them to my number</Button></div>
       </Panel>
       <Panel title="In the chat">
-        <Switch
-          label="Customers can call you"
-          hint={!connected ? 'On the practice phone this always works. With your own number you switch it on here.' : 'Calls ring in this app while it is open. Calls they make to you are free.'}
-          checked={profile.calling}
-          disabled={!connected || calling}
-          onChange={(enabled) => void call(enabled)}
-        />
         <Switch label="Show when you have read a message" hint="Customers see blue ticks, and that you are typing." checked={settings!.inbox.readReceipts} onChange={(readReceipts) => patch('/settings/inbox', { readReceipts }).catch(toastError)} />
       </Panel>
     </>

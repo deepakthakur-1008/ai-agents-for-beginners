@@ -4,6 +4,7 @@ import { WEEKDAYS, isTimezone } from '../lib/time.js';
 import { clean, fail, oneLine, parseJson } from '../lib/util.js';
 
 const weekday = { open: '09:00', close: '18:00' };
+const CLOCK = /^([01]\d|2[0-3]):[0-5]\d$/;
 
 const DEFAULTS = {
   store: {
@@ -70,8 +71,17 @@ const DEFAULTS = {
     cart: { enabled: true, minutes: 60, coupon: '' },
     review: { enabled: true, hours: 48 },
   },
+  calls: {
+    enabled: true,
+    button: true, // the phone icon customers see at the top of the chat
+    hours: 'shop', // 'shop' follows the opening hours, 'always' ignores them
+    callback: true, // someone who calls the shop may also be called back
+    missed: { enabled: true, text: 'Sorry we missed your call, {name}. Tell us here what you need and we will get back to you.' },
+    recording: { enabled: false, reason: 'to give you better service', language: 'en_US' },
+  },
   inbox: { readReceipts: true },
-  costs: { currency: '', marketing: null, utility: null, authentication: null, service: null },
+  // Prices per message, and for calls per minute.
+  costs: { currency: '', marketing: null, utility: null, authentication: null, service: null, calls: null },
 };
 
 const SECRETS = {
@@ -84,6 +94,10 @@ const RATES = {
   IN: { currency: 'INR', marketing: 0.8631, utility: 0.115, authentication: 0.115, service: 0.115 },
   US: { currency: 'USD', marketing: 0.025, utility: 0.0034, authentication: 0.0034, service: 0.0034 },
 };
+const COST_KEYS = ['marketing', 'utility', 'authentication', 'service', 'calls'];
+
+/** Languages WhatsApp can announce a recording in. */
+export const RECORDING_LANGUAGES = ['en_US', 'hi', 'es', 'pt_BR', 'fr', 'de', 'it', 'nl', 'vi', 'te', 'kn'];
 
 export const FREE_REPLIES = 1000;
 
@@ -176,13 +190,24 @@ export function settingsService({ db, secrets, emit }) {
       return next;
     },
     hours(input) {
+      const next = merge(structuredClone(get('hours')), input);
       for (const day of WEEKDAYS) {
-        const value = input.days?.[day];
-        if (value && !(/^\d\d:\d\d$/.test(value.open) && /^\d\d:\d\d$/.test(value.close))) {
-          fail('Enter an opening and closing time for each open day.');
-        }
+        const value = next.days[day];
+        if (value && !(CLOCK.test(value.open) && CLOCK.test(value.close))) fail('Enter an opening and closing time for each open day.');
       }
-      return input;
+      if (next.enabled && !WEEKDAYS.some((day) => next.days[day])) fail('Choose at least one open day, or switch opening hours off.');
+      return next;
+    },
+    calls(input) {
+      const next = merge(structuredClone(get('calls')), input);
+      for (const key of ['enabled', 'button', 'callback']) next[key] = Boolean(next[key]);
+      if (!['shop', 'always'].includes(next.hours)) fail('Choose when customers can call.');
+      next.missed = { enabled: Boolean(next.missed.enabled), text: clean(next.missed.text, 900) };
+      if (next.missed.enabled && !next.missed.text) fail('Write the message, or switch it off.');
+      next.recording = { enabled: Boolean(next.recording.enabled), reason: oneLine(next.recording.reason, 250), language: next.recording.language };
+      if (next.recording.enabled && !next.recording.reason) fail('Say why calls are recorded. WhatsApp reads it out at the start of each call.');
+      if (!RECORDING_LANGUAGES.includes(next.recording.language)) fail('Choose a language from the list.');
+      return next;
     },
     payments(input) {
       const next = merge(structuredClone(get('payments')), dropUnchangedSecrets('payments', input));
@@ -205,10 +230,10 @@ export function settingsService({ db, secrets, emit }) {
     inbox: (input) => input,
     costs(input) {
       const next = {};
-      for (const key of ['marketing', 'utility', 'authentication', 'service']) {
+      for (const key of COST_KEYS) {
         if (key in input) {
           const rate = input[key] === '' || input[key] === null ? null : Number(input[key]);
-          if (rate !== null && !(rate >= 0 && rate < 1000)) fail('Message prices must be zero or more.');
+          if (rate !== null && !(rate >= 0 && rate < 1000)) fail('Prices must be zero or more.');
           next[key] = rate;
         }
       }
@@ -263,7 +288,7 @@ export function settingsService({ db, secrets, emit }) {
     applyCountry(code) {
       const place = country(code) ?? COUNTRIES[0];
       save('store', { country: place.code, currency: place.currency, timezone: place.timezone });
-      save('costs', RATES[place.code] ?? { currency: '', marketing: null, utility: null, authentication: null, service: null });
+      save('costs', { ...Object.fromEntries(COST_KEYS.map((key) => [key, null])), currency: '', ...RATES[place.code] });
     },
     forget: () => cache.clear(),
   };

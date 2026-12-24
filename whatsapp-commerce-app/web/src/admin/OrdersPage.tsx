@@ -87,7 +87,7 @@ export default function OrdersPage({ id }: { id: string | null }) {
         )}
       </div>
       {id && <OrderDetails id={id} onClose={() => go('/orders')} />}
-      {adding && <PickCustomer title="Who is the order for?" action="New order for" onClose={() => setAdding(false)} onPick={(picked) => (setAdding(false), setChatId(picked))} />}
+      {adding && <PickCustomer title="Who is the order for?" action="New order for" onClose={() => setAdding(false)} onPick={(chat) => (setAdding(false), setChatId(chat.id))} />}
       {chat && chatId && <CreateOrder chat={chat} onClose={() => setChatId('')} onDone={(order) => go(`/orders/${order.id}`)} />}
     </div>
   );

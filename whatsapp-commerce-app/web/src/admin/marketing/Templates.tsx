@@ -62,6 +62,7 @@ export function Templates() {
                         <strong>{templateTitle(t)}{t.language !== 'en' && <small className="lang"> {new Intl.DisplayNames('en', { type: 'language' }).of(t.language.replace('_', '-'))}</small>}</strong>
                         <span className="template-text">{t.text.split(/(\{\{\w+\}\})/).map((part, index) => (part.startsWith('{{') ? <em key={index}>{part.slice(2, -2).replaceAll('_', ' ')}</em> : part))}</span>
                         {t.buttons.length > 0 && <small>Buttons: {t.buttons.map((b) => b.title).join(', ')}</small>}
+                        {t.callRequest && <small>Asks if you may call them on WhatsApp</small>}
                         {(t.reason || status.hint) && <small className="hint over">{status.hint} {t.reason && `(${t.reason.toLowerCase().replaceAll('_', ' ')})`}</small>}
                       </span>
                       <Pill tone={status.tone} icon={status.icon}>{status.label}</Pill>

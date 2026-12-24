@@ -12,10 +12,10 @@ export function useNotify() {
     if (!('Notification' in window)) return toast('This browser cannot show notifications.', 'bad');
     if ((await Notification.requestPermission()) !== 'granted') return toast('Your browser is blocking notifications. Allow them for this page in its settings.', 'bad');
     setDesktop(true);
-    toast('You will see a notification for new messages and orders');
+    toast('You will see a notification for messages, orders and calls');
   };
   const choices: MenuItem[] = [
-    { label: 'Sound for messages and orders', icon: sound ? Bell : BellOff, checked: sound, onSelect: () => setSound(!sound) },
+    { label: 'Sound for messages, orders and calls', icon: sound ? Bell : BellOff, checked: sound, onSelect: () => setSound(!sound) },
     { label: 'Notifications on this device', icon: desktop ? Bell : BellOff, checked: desktop, onSelect: () => void toggle() },
   ];
   return { sound, desktop, choices };

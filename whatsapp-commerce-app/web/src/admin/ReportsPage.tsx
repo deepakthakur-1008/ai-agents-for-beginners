@@ -22,6 +22,7 @@ interface Reports {
   products: { name: string; quantity: number; revenue: number }[];
   sources: { source: string; orders: number; revenue: number }[];
   chats: number;
+  calls: { received: number; answered: number; missed: number; made: number; reached: number; talkTime: number; billedMinutes: number };
   replyTime: number | null;
   carts: { reminded: number; recovered: number; revenue: number };
   ratings: { count: number; average: number | null };
@@ -32,7 +33,7 @@ interface Reports {
 
 const RANGES = [{ value: '7', label: '7 days' }, { value: '30', label: '30 days' }, { value: '90', label: '90 days' }];
 const SOURCES: Record<string, string> = { website: 'Website', chat: 'WhatsApp chat', 'website and chat': 'Website, finished in chat', 'created by you': 'Added by your team' };
-const KINDS: Record<string, string> = { marketing: 'Offers', utility: 'Order updates', authentication: 'Login codes', service: 'Replies' };
+const KINDS: Record<string, string> = { marketing: 'Offers', utility: 'Order updates', authentication: 'Login codes', service: 'Replies', calls: 'Calls you made' };
 const RECEIVED = 'var(--series-1)';
 const SENT = 'var(--series-2)';
 
@@ -70,7 +71,7 @@ function Body({ data }: { data: Reports }) {
   const { connected, practising } = useMe();
   // Without WhatsApp an open shop has no chats, so there is nothing to say about them.
   const chats = connected || practising;
-  const { currency, now, before, daily, carts, ratings, cost } = data;
+  const { currency, now, before, daily, calls, carts, ratings, cost } = data;
   const day = (date: string) => new Date(`${date}T12:00:00Z`);
   const points = (pick: (d: Reports['daily'][number]) => number[]): Point[] => daily.map((d) => ({ label: short.format(day(d.date)), full: long.format(day(d.date)), values: pick(d) }));
   const most = Math.max(...daily.map((d) => toMajor(d.revenue, currency)));
@@ -128,31 +129,37 @@ function Body({ data }: { data: Reports }) {
 
           <div className="halves">
             <section className="panel">
-              <div className="panel-head"><h2>What the app did for you</h2></div>
+              <div className="panel-head"><h2>Your customers</h2></div>
               <dl className="panel-body facts big">
                 <div><dt>Cart reminders</dt><dd>{carts.reminded ? <><b>{count(carts.recovered)} of {count(carts.reminded)}</b> came back and ordered, worth {money(carts.revenue, currency)}</> : <>None sent. <Link href="/automations">Set up cart reminders</Link></>}</dd></div>
+                <div>
+                  <dt>Calls from customers</dt>
+                  <dd>{calls.received ? <><b>{count(calls.answered)} of {count(calls.received)}</b> answered{calls.missed > 0 && <>, <Link href="/calls?show=missed">{count(calls.missed)} missed</Link></>}</> : 'None yet'}</dd>
+                </div>
+                {calls.made > 0 && <div><dt>Calls you made</dt><dd><b>{count(calls.reached)} of {count(calls.made)}</b> picked up</dd></div>}
+                {calls.talkTime > 0 && <div><dt>Time on the phone</dt><dd><b>{duration(calls.talkTime)}</b></dd></div>}
                 <div><dt>Ratings</dt><dd>{ratings.count ? <><b>{ratings.average!.toFixed(1)}</b> out of 5 <Star aria-hidden className="star" /> from {plural(ratings.count, 'answer')}</> : 'No ratings yet'}</dd></div>
                 <div><dt>Free replies this month</dt><dd><b>{count(data.replies.used)}</b> of {count(data.replies.free)} used</dd></div>
               </dl>
             </section>
             <section className="panel">
-              <div className="panel-head"><h2>What messages cost</h2></div>
+              <div className="panel-head"><h2>What WhatsApp costs</h2></div>
               <div className="panel-body">
                 {cost.byType.length ? (
                   <table className="data">
-                    <thead><tr><th>Kind</th><th>Messages</th><th>About</th></tr></thead>
+                    <thead><tr><th>Kind</th><th>How many</th><th>About</th></tr></thead>
                     <tbody>
-                      {cost.byType.map((row) => <tr key={row.category}><td>{KINDS[row.category?.split('_')[0] ?? ''] ?? 'Other'}</td><td>{count(row.count)}</td><td>{row.amount === null ? 'No price set' : rate(row.amount)}</td></tr>)}
+                      {cost.byType.map((row) => <tr key={row.category}><td>{KINDS[row.category?.split('_')[0] ?? ''] ?? 'Other'}</td><td>{row.category === 'calls' ? `${count(row.count)} min` : count(row.count)}</td><td>{row.amount === null ? 'No price set' : rate(row.amount)}</td></tr>)}
                     </tbody>
                     {cost.total !== null && <tfoot><tr><td>Total</td><td /><td>{rate(cost.total)}</td></tr></tfoot>}
                   </table>
-                ) : <p className="hint">No messages that cost money in this time.</p>}
-                <p className="hint gap">{!connected ? 'Practice messages are free. This is what they would cost with a real number. ' : 'An estimate. Your bill is in Meta’s Business Suite. '}<Link href="/settings/costs">Change prices</Link></p>
+                ) : <p className="hint">Nothing that costs money in this time.</p>}
+                <p className="hint gap">{!connected ? 'Practice is free. This is what it would cost with a real number. ' : 'An estimate. Your bill is in Meta’s Business Suite. '}<Link href="/settings/costs">Change prices</Link></p>
               </div>
             </section>
           </div>
         </>
-      ) : <p className="hint">Chats, answer times and message costs show up here once <Link href="/settings/whatsapp">WhatsApp is connected</Link>.</p>}
+      ) : <p className="hint">Chats, calls, answer times and costs show up here once <Link href="/settings/whatsapp">WhatsApp is connected</Link>.</p>}
 
       {data.broadcasts.length > 0 && (
         <section className="panel">

@@ -133,7 +133,6 @@ export function SendContact({ chat, onClose, deliver }: PanelProps & { deliver: 
 const ASK = {
   location: { title: 'Ask for their location', type: 'location_request', text: 'Please share your location so we can deliver to the right place.', hint: 'They get a button that opens the map in WhatsApp.' },
   address: { title: 'Ask for their address', type: 'address_request', text: 'Please tap below to fill in your delivery address.', hint: 'They get a short address form inside WhatsApp.' },
-  call: { title: 'Ask to call', type: 'call_request', text: 'May we call you about your order?', hint: 'WhatsApp only lets a business call people who agreed. They can say yes for 7 days or always.' },
 };
 
 export function AskCustomer({ chat, what, onClose, deliver }: PanelProps & { what: keyof typeof ASK; deliver: Deliver }) {

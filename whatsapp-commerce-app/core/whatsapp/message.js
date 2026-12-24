@@ -81,6 +81,12 @@ const CHECKS = {
   location_request: checkFrame,
   address_request: checkFrame,
   call_request: checkFrame,
+  call_button({ text, label, minutes }) {
+    checkFrame({ text });
+    required(label, 'The button label');
+    limit(label, LIMITS.button, 'The button label');
+    if (minutes !== undefined && !(Number.isInteger(minutes) && minutes >= 1 && minutes <= LIMITS.callMinutes)) fail('A call button can work for up to 30 days.');
+  },
   product: ({ sku }) => required(sku, 'The product'),
   products: checkFrame,
   template: ({ name }) => required(name, 'The template'),
@@ -160,6 +166,10 @@ const INTERACTIVE = {
     action: { name: 'address_message', parameters: { country: m.country, ...(m.values && { values: m.values }) } },
   }),
   call_request: () => ({ type: 'call_permission_request', action: { name: 'call_permission_request' } }),
+  call_button: (m) => ({
+    type: 'voice_call',
+    action: { name: 'voice_call', parameters: { display_text: m.label, ...(m.minutes && { ttl_minutes: m.minutes }), payload: 'button' } },
+  }),
   product: (m, { catalogId }) => ({
     type: 'product',
     action: { catalog_id: catalogId, product_retailer_id: m.sku },

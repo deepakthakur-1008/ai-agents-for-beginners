@@ -37,6 +37,12 @@ export function dayLabel(at: number) {
   return days > 1 && days < 7 ? weekday.format(at) : dateOf(at);
 }
 
+/** For the middle of a sentence: "today at 14:05", "28 Dec at 14:05". */
+export function moment(at: number) {
+  const day = dayLabel(at);
+  return `${['Today', 'Yesterday', 'Tomorrow'].includes(day) ? day.toLowerCase() : day} at ${timeOf(at)}`;
+}
+
 /** For lists: the time today, otherwise the day. */
 export const listTime = (at: number) => (daysAgo(at) === 0 ? timeOf(at) : dayLabel(at));
 

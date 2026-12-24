@@ -93,6 +93,11 @@ test('message kinds newer than the specification keep the shape Meta documents',
     { card_index: 1, type: 'cta_url', header: { type: 'image', image: { link: 'https://shop.example/a.jpg' } }, body: { text: 'B' }, action: { name: 'cta_url', parameters: { display_text: 'Open', url: 'https://shop.example/b' } } },
   ]);
   assert.equal(buildPayload({ type: 'audio', media: 'photo', voice: true }, to, { files }).audio.voice, true);
+  assert.deepEqual(build({ type: 'call_button', text: 'Shall we talk?', label: 'Call us', minutes: 60 }), {
+    type: 'voice_call',
+    body: { text: 'Shall we talk?' },
+    action: { name: 'voice_call', parameters: { display_text: 'Call us', ttl_minutes: 60, payload: 'button' } },
+  });
 });
 
 test('customers who hide their number are addressed by their WhatsApp ID', () => {
@@ -111,6 +116,8 @@ test('limits are checked before sending', () => {
   refuse({ type: 'list', text: 'Hi', sections: [{ rows: Array.from({ length: 11 }, (_, i) => ({ id: `${i}`, title: `${i}` })) }] }, /1 to 10/);
   refuse({ type: 'cta', text: 'Hi', label: 'Go', url: 'javascript:alert(1)' }, /https?/);
   refuse({ type: 'carousel', text: 'Hi', cards: [] }, /2 to 10/);
+  refuse({ type: 'call_button', text: 'Hi', label: 'Call our friendly team' }, /20 characters/);
+  refuse({ type: 'call_button', text: 'Hi', label: 'Call us', minutes: 50_000 }, /30 days/);
   refuse({ type: 'nonsense' }, /cannot be sent/);
 });
 

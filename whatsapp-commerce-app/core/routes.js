@@ -9,7 +9,7 @@ const pick = (object, keys) => Object.fromEntries(keys.map((key) => [key, object
 export function createRoutes(core) {
   const {
     db, settings, contacts, conversations, messages, templates, products, carts, orders, payments,
-    campaigns, bot, automations, codes, calls, reports, users, connection, alerts, practice, practising, chatLink, api, emit,
+    campaigns, bot, automations, codes, calls, reports, users, connection, alerts, practice, practising, chatLink, callLink, api, emit,
   } = core;
 
   const isPractice = () => api().mode === 'demo';
@@ -46,6 +46,7 @@ export function createRoutes(core) {
       practice: practising(),
       paused: store.status === 'paused',
       chat: chatLink(),
+      call: { ...callLink('website'), closedUntil: calls.closedUntil() },
     };
   }
 
@@ -198,8 +199,7 @@ export function createRoutes(core) {
     }],
     ['GET', '/conversations/:id', 'staff', ({ params }) => {
       const conversation = conversations.view(conversations.row(params.id));
-      const contact = contacts.row(conversation.contact.id);
-      return { ...conversation, contact: { ...contacts.details(contact.id), canCall: calls.canCall(contact) } };
+      return { ...conversation, contact: contacts.details(conversation.contact.id) };
     }],
     ['PATCH', '/conversations/:id', 'staff', ({ params, body }) => conversations.update(params.id, body)],
     ['DELETE', '/conversations/:id', 'staff', ({ params }) => conversations.remove(params.id)],
@@ -236,10 +236,15 @@ export function createRoutes(core) {
     ['POST', '/quick-replies', 'staff', ({ body }) => automations.quickReplies.save(body)],
     ['PUT', '/quick-replies/:id', 'staff', ({ params, body }) => automations.quickReplies.save(body, params.id)],
     ['DELETE', '/quick-replies/:id', 'staff', ({ params }) => automations.quickReplies.remove(params.id)],
-    ['GET', '/calls', 'staff', () => calls.ringing()],
-    ['POST', '/conversations/:id/call', 'staff', ({ params, body, user }) => calls.start(params.id, body.sdp, user)],
+    ['GET', '/calls', 'staff', ({ query }) => calls.list(query)],
+    ['GET', '/calls/now', 'staff', () => calls.current()],
     ['POST', '/calls/:id/answer', 'staff', ({ params, body, user }) => calls.answer(params.id, body.sdp, user)],
     ['POST', '/calls/:id/end', 'staff', ({ params }) => calls.end(params.id)],
+    ['POST', '/calls/:id/done', 'staff', ({ params }) => calls.done(params.id)],
+    ['DELETE', '/calls/:id/recording', 'staff', ({ params }) => calls.removeRecording(params.id)],
+    ['GET', '/conversations/:id/calling', 'staff', ({ params }) => calls.state(params.id)],
+    ['POST', '/conversations/:id/call', 'staff', ({ params, body, user }) => calls.start(params.id, body.sdp, user)],
+    ['POST', '/conversations/:id/ask-call', 'staff', ({ params, body, user }) => calls.ask(params.id, body.text, user)],
   ];
 
   /** Fills in what the browser leaves out, such as the ID behind each button. */
@@ -353,13 +358,21 @@ export function createRoutes(core) {
     return { contactId: contact.id };
   }
 
-  const SECTIONS = ['store', 'payments', 'hours', 'automations', 'inbox', 'costs'];
+  const SECTIONS = ['store', 'payments', 'hours', 'calls', 'automations', 'inbox', 'costs'];
+  async function changeSettings(section, input) {
+    if (!SECTIONS.includes(section)) notFound('That setting');
+    if (section === 'calls') return calls.update(input);
+    const { timezone } = settings.get('store');
+    const saved = settings.update(section, input);
+    if (section === 'hours' || settings.get('store').timezone !== timezone) await calls.follow();
+    return saved;
+  }
   const admin = [
     ['GET', '/home', 'staff', ({ user }) => ({ ...reports.home(user), alerts: alerts.list(), checklist: checklist(), startedToday: campaigns.startedToday() })],
     ['DELETE', '/alerts/:id', 'staff', ({ params }) => alerts.dismiss(params.id)],
     ['GET', '/reports', 'staff', ({ query }) => reports.overview(query)],
-    ['GET', '/settings', 'staff', () => ({ ...Object.fromEntries([...SECTIONS, 'whatsapp'].map((s) => [s, settings.visible(s)])), publicUrl: core.publicUrl(), chatLink: chatLink(), testKeys: payments.testKeys() })],
-    ['PATCH', '/settings/:section', 'owner', ({ params, body }) => (SECTIONS.includes(params.section) ? settings.update(params.section, body) : notFound('That setting'))],
+    ['GET', '/settings', 'staff', () => ({ ...Object.fromEntries([...SECTIONS, 'whatsapp'].map((s) => [s, settings.visible(s)])), publicUrl: core.publicUrl(), chatLink: chatLink(), callLink: callLink().whatsapp, testKeys: payments.testKeys() })],
+    ['PATCH', '/settings/:section', 'owner', ({ params, body }) => changeSettings(params.section, body)],
     ['POST', '/connection', 'owner', async ({ body }) => {
       const saved = connection.save(body);
       // A linked catalogue is of no use while WhatsApp hides it from customers.
@@ -369,7 +382,7 @@ export function createRoutes(core) {
     ['POST', '/connection/check', 'owner', async () => ({ steps: await connection.check() })],
     ['POST', '/connection/live', 'owner', () => connection.goLive()],
     ['POST', '/connection/practice', 'owner', () => connection.backToPractice()],
-    ['GET', '/profile', 'staff', async () => ({ ...(await api().profile()), calling: await api().canBeCalled().catch(() => false) })],
+    ['GET', '/profile', 'staff', () => api().profile()],
     ['PUT', '/profile', 'owner', async ({ body }) => {
       if (body.photo) {
         const { bytes, mime, filename } = await core.media.read(body.photo);
@@ -392,7 +405,6 @@ export function createRoutes(core) {
         ],
       });
     }],
-    ['POST', '/profile/calling', 'owner', ({ body }) => api().setCalling(Boolean(body.enabled))],
     ['POST', '/practice/clear', 'owner', () => clearPractice(core)],
     ['POST', '/practice/sample', 'owner', () => loadSample(core)],
   ];
@@ -428,7 +440,10 @@ export function createRoutes(core) {
       const list = messages.list(conversation.id, { limit: 100 }).messages;
       return {
         contact: { id: contact.id, name: contacts.displayName(contact), blockedByShop: Boolean(contact.blocked) },
-        shop: { name: settings.get('store').name, color: settings.get('store').color, about: settings.get('store').tagline },
+        shop: {
+          name: settings.get('store').name, color: settings.get('store').color, about: settings.get('store').tagline,
+          calls: { ...pick(settings.get('calls'), ['enabled', 'button']), closedUntil: calls.closedUntil() },
+        },
         conversationId: conversation.id,
         // Notes and team activity never reach a customer. A message that failed was never delivered.
         messages: list.filter((m) => ['in', 'out'].includes(m.direction) && m.status !== 'failed' && m.status !== 'sending'),
@@ -443,9 +458,10 @@ export function createRoutes(core) {
     ['POST', '/practice/read/:id', 'staff', ({ params }) => practice.read(practiceContact(params.id))],
     ['POST', '/practice/call/:id', 'staff', ({ params, body }) => {
       const contact = practiceContact(params.id);
-      const id = body.callId ?? `wacid.PRACTICE${newId('').slice(1)}`;
-      practice.callEvent(contact, { id, event: body.event, direction: body.direction ?? 'USER_INITIATED', session: body.session, status: body.status, duration: body.duration });
-      return { callId: id };
+      if (body.action === 'pick-up') return practice.pickUp(contact, body.callId, body.session);
+      if (body.action === 'hang-up') return practice.hangUp(contact, body.callId);
+      if (!settings.get('calls').enabled || contact.blocked) fail('This shop does not take calls.');
+      return { callId: practice.ring(contact, { session: body.session, source: body.source }) };
     }],
   ];
 

@@ -46,7 +46,22 @@ const ERRORS = {
   133006: ['This phone number has not been verified.', 'Verify it by SMS or call in WhatsApp Manager.'],
   133010: ['This phone number is not registered.', 'Run the connection check in Settings, WhatsApp.'],
   133016: ['Too many registration attempts.', 'Wait 72 hours and try again.'],
-  138006: ['This customer has not allowed you to call them.', 'Send a request for permission to call first.'],
+  131044: ['There is a payment problem on your Meta account, so calls are off.', 'Add or fix the payment method in WhatsApp Manager.'],
+  138000: ['Calls are not switched on for your WhatsApp number.', 'Switch them on in Settings, Calls.'],
+  138001: ['This person cannot take calls from businesses.', 'Their WhatsApp may be out of date, or they are on a device without calls. Send a message instead.'],
+  138002: ['Too many calls are going on at the same time.', 'Wait until one has ended.'],
+  138003: ['You are already on a call with this customer.', 'End that call first.'],
+  138004: ['The call could not be connected.', 'Check your internet connection and try again.'],
+  138005: ['Your number has reached its limit for calls.', 'Try again later.'],
+  138006: ['This customer has not allowed you to call them.', 'Ask for permission to call first.'],
+  138007: ['The call took too long to connect.', 'Try again.'],
+  138009: ['You already asked this customer.', 'WhatsApp allows one request a day and two in a week.'],
+  138012: ['You have called this customer as often as WhatsApp allows in one day.', 'Try again tomorrow.'],
+  138013: ['WhatsApp was asked too often whether this customer can be called.', 'Wait a few minutes and try again.', true],
+  138015: ['WhatsApp does not allow calls on your number yet.', 'It asks for a messaging limit of at least 2,000 customers a day, which grows as you send messages people want.'],
+  138017: ['This customer already allows you to call them.', 'You can call now.'],
+  138018: ['Your WhatsApp number does not meet the requirements for calls yet.', 'Open WhatsApp Manager to see what is missing.'],
+  138021: ['The sound did not connect in time.', 'Check your internet connection and try again.'],
 };
 
 export function explainError({ code, error_subcode: subcode, title, message, error_data: data } = {}) {

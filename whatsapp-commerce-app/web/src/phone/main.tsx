@@ -1,7 +1,6 @@
-import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
+import { QueryClient, QueryClientProvider, useQuery } from '@tanstack/react-query';
 import { StrictMode, useEffect, useState } from 'react';
 import { createRoot } from 'react-dom/client';
-import { useQuery } from '@tanstack/react-query';
 import { get } from '../lib/api';
 import { startTheme } from '../lib/theme';
 import type { Session } from '../lib/types';
@@ -13,14 +12,14 @@ const client = new QueryClient({ defaultOptions: { queries: { retry: 1, staleTim
 
 /** The practice phone on its own, so it can be opened on a real phone next to the computer. */
 function App() {
-  const [text] = useState(() => new URLSearchParams(location.search).get('text') ?? '');
+  const [asked] = useState(() => new URLSearchParams(location.search));
   const { data } = useQuery({ queryKey: ['session'], queryFn: () => get<Session>('/session') });
   useEffect(() => {
     if (data && !data.user) location.href = `/admin?next=${encodeURIComponent(location.pathname + location.search)}`;
-    if (text) history.replaceState(null, '', '/phone');
-  }, [data, text]);
+    else if (data && location.search) history.replaceState(null, '', '/phone');
+  }, [data]);
   if (!data?.user) return <Loading />;
-  return <main className="phone-page"><Phone text={text} /></main>;
+  return <main className="phone-page"><Phone text={asked.get('text') ?? ''} dial={asked.get('call') === '1'} /></main>;
 }
 
 createRoot(document.getElementById('root')!).render(

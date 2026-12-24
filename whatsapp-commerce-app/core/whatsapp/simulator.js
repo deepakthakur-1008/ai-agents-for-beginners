@@ -6,6 +6,8 @@ import { AppError, fail, newToken, parseJson } from '../lib/util.js';
 import { baseMime, fileKind } from './limits.js';
 
 const NUMBER = 'PRACTICE';
+const RINGS_FOR = 45_000;
+const WEEK = 7 * 24 * 60 * 60 * 1000;
 const stamp = (at) => String(Math.floor(at / 1000));
 const newWamid = () => `wamid.PRACTICE${newToken(24).toUpperCase()}`;
 
@@ -122,14 +124,14 @@ export function simulator({ db, now, later, deliver, emit, settings }) {
         nfm_reply: { name: 'address_message', body: 'Address', response_json: JSON.stringify({ saved_address_id: '', values }) },
       },
     }),
-    call_permission: ({ allowed }) => ({
+    call_permission: ({ allowed, permanent, automatic }) => ({
       type: 'interactive',
       interactive: {
         type: 'call_permission_reply',
         call_permission_reply: {
           response: allowed ? 'accept' : 'reject',
-          response_source: 'user_action',
-          ...(allowed && { expiration_timestamp: stamp(now() + 7 * 24 * 60 * 60 * 1000) }),
+          response_source: automatic ? 'automatic' : 'user_action',
+          ...(allowed && (permanent ? { is_permanent: true } : { expiration_timestamp: stamp(now() + WEEK) })),
         },
       },
     }),
@@ -148,6 +150,57 @@ export function simulator({ db, now, later, deliver, emit, settings }) {
       },
     }),
   };
+
+  // ---- Calls
+
+  function callEvent(contact, call) {
+    const { id, event, direction, session, source, status: outcome } = call;
+    const talk = event === 'terminate' && callOf(id);
+    deliver(
+      envelope('calls', {
+        contacts: [contactCard(contact)],
+        calls: [
+          {
+            id,
+            event,
+            timestamp: stamp(now()),
+            direction,
+            ...(direction === 'BUSINESS_INITIATED' ? { from: NUMBER, to: contact.wa_id } : { from: contact.wa_id, to: NUMBER, ...(contact.bsuid && { from_user_id: contact.bsuid }) }),
+            ...(session && { session }),
+            ...(source && { cta_payload: source }),
+            ...(outcome && { status: outcome }),
+            ...(talk?.connected_at && { start_time: stamp(talk.connected_at), end_time: stamp(now()), duration: Math.round((now() - talk.connected_at) / 1000) }),
+          },
+        ],
+      }),
+    );
+  }
+
+  function callStatus(contact, id, name) {
+    deliver(envelope('calls', { contacts: [contactCard(contact)], statuses: [{ id, type: 'call', status: name, timestamp: stamp(now()), ...(contact.wa_id && { recipient_id: contact.wa_id }) }] }));
+  }
+
+  const callOf = (id) => db.get('SELECT * FROM calls WHERE meta_id = ?', id);
+
+  /** Someone who calls the shop may be called back for a week, when Settings say so. */
+  function allowCallBack(id) {
+    const caller = db.get(
+      "SELECT c.* FROM calls k JOIN conversations v ON v.id = k.conversation_id JOIN contacts c ON c.id = v.contact_id WHERE k.meta_id = ? AND k.direction = 'in'",
+      id,
+    );
+    if (!caller || !settings.get('calls').callback || caller.call_permission_until > now()) return;
+    deliver(incoming(caller, { type: 'call_permission', allowed: true, automatic: true }));
+  }
+
+  /** WhatsApp stops an unanswered call by itself. */
+  function stopRinging(contact, id, direction) {
+    later(() => {
+      if (callOf(id)?.status !== 'ringing') return;
+      emit('practice.call', { action: 'terminate', callId: id, contactId: contact.id, session: null });
+      callEvent(contact, { id, event: 'terminate', direction, status: 'FAILED' });
+      allowCallBack(id);
+    }, RINGS_FOR);
+  }
 
   const profileKey = 'practice.profile';
 
@@ -214,12 +267,17 @@ export function simulator({ db, now, later, deliver, emit, settings }) {
 
     setGreeting: async () => {},
     setShop: async () => {},
-    canBeCalled: async () => true,
-    setCalling: async () => {},
+    callPermission: async () => null,
+    saveCalling: async () => {},
     async call(action, details) {
       const id = details.call_id ?? `wacid.PRACTICE${newToken(16)}`;
-      const contact = details.to && db.get('SELECT id FROM contacts WHERE wa_id = ?', details.to);
+      const contact = action === 'connect' ? find(details) : null;
       emit('practice.call', { action, callId: id, contactId: contact?.id ?? null, session: details.session ?? null });
+      if (contact) {
+        later(() => callOf(id)?.status === 'ringing' && callStatus(contact, id, 'RINGING'), 500);
+        stopRinging(contact, id, 'BUSINESS_INITIATED');
+      }
+      if (['reject', 'terminate'].includes(action)) later(() => allowCallBack(id), 500);
       return { calls: [{ id }] };
     },
 
@@ -235,25 +293,27 @@ export function simulator({ db, now, later, deliver, emit, settings }) {
       );
       for (const { wamid, category } of unread) status(wamid, 'read', contact, category ?? 'service');
     },
-    callEvent(contact, call) {
-      deliver(
-        envelope('calls', {
-          contacts: [contactCard(contact)],
-          calls: [
-            {
-              id: call.id,
-              event: call.event,
-              timestamp: stamp(now()),
-              direction: call.direction,
-              ...(call.direction === 'BUSINESS_INITIATED' ? { from: NUMBER, to: contact.wa_id } : { from: contact.wa_id, to: NUMBER }),
-              ...(contact.bsuid && { from_user_id: contact.bsuid }),
-              ...(call.session && { session: call.session }),
-              ...(call.status && { status: call.status }),
-              ...(call.duration !== undefined && { duration: call.duration }),
-            },
-          ],
-        }),
-      );
+    /** The practice customer calls the shop. */
+    ring(contact, { session, source }) {
+      const id = `wacid.PRACTICE${newToken(16)}`;
+      callEvent(contact, { id, event: 'connect', direction: 'USER_INITIATED', session, source });
+      stopRinging(contact, id, 'USER_INITIATED');
+      return id;
+    },
+    pickUp(contact, id, session) {
+      // The practice phone may be open in more than one place, and only one of them took the call.
+      emit('practice.call', { action: 'taken', callId: id, contactId: contact.id, session: null });
+      callEvent(contact, { id, event: 'connect', direction: 'BUSINESS_INITIATED', session });
+      callStatus(contact, id, 'ACCEPTED');
+    },
+    hangUp(contact, id) {
+      const call = callOf(id);
+      if (!['ringing', 'active'].includes(call?.status)) return;
+      const outgoing = call.direction === 'out';
+      emit('practice.call', { action: 'terminate', callId: id, contactId: contact.id, session: null });
+      if (outgoing && call.status === 'ringing') callStatus(contact, id, 'REJECTED');
+      callEvent(contact, { id, event: 'terminate', direction: outgoing ? 'BUSINESS_INITIATED' : 'USER_INITIATED', status: call.connected_at ? 'COMPLETED' : 'FAILED' });
+      if (!outgoing) allowCallBack(id);
     },
   };
 }

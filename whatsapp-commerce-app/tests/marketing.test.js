@@ -103,33 +103,3 @@ test('reports add up', async () => {
   assert.equal(report.sources.reduce((sum, s) => sum + s.revenue, 0), report.now.revenue);
   assert.ok(report.products.length > 3);
 });
-
-test('voice calls: permission, answering, missing and hanging up', async () => {
-  const world = await createWorld();
-  await world.says('Hi');
-  const { conversationId } = world.last();
-  await assert.rejects(world.api('POST', `/conversations/${conversationId}/call`, { sdp: 'v=0' }), { code: 'call_permission' });
-  await world.api('POST', `/conversations/${conversationId}/messages`, { message: { type: 'call_request', text: 'May we call you?' } });
-  world.core.practice.act(world.customer, { type: 'call_permission', allowed: true });
-  await world.pass();
-  assert.equal((await world.api('GET', `/conversations/${conversationId}`)).contact.canCall, true);
-  const outgoing = await world.api('POST', `/conversations/${conversationId}/call`, { sdp: 'v=0 offer' });
-  const metaId = world.core.calls.row(outgoing.id).meta_id;
-  await world.api('POST', `/practice/call/${world.customer.id}`, { callId: metaId, event: 'connect', direction: 'BUSINESS_INITIATED', session: { sdp_type: 'answer', sdp: 'v=0 answer' } });
-  assert.equal(world.core.calls.ringing()[0].status, 'active');
-  await world.pass(65_000);
-  assert.equal((await world.api('POST', `/calls/${outgoing.id}/end`)).status, 'ended');
-  assert.match(world.last().content.text, /Voice call, 1:\d\d/);
-
-  const { callId } = await world.api('POST', `/practice/call/${world.customer.id}`, { event: 'connect', session: { sdp_type: 'offer', sdp: 'v=0 offer' } });
-  const [ringing] = await world.api('GET', '/calls');
-  assert.equal(ringing.session.sdp, 'v=0 offer');
-  await world.api('POST', `/calls/${ringing.id}/answer`, { sdp: 'v=0 answer' });
-  await world.api('POST', `/practice/call/${world.customer.id}`, { callId, event: 'terminate', status: 'COMPLETED' });
-  assert.equal((await world.api('GET', '/calls')).length, 0);
-
-  const missed = await world.api('POST', `/practice/call/${world.customer.id}`, { event: 'connect', session: { sdp_type: 'offer', sdp: 'v=0' } });
-  await world.api('POST', `/practice/call/${world.customer.id}`, { callId: missed.callId, event: 'terminate', status: 'FAILED' });
-  assert.equal(world.last().content.text, 'Missed call');
-  assert.equal((await world.api('GET', '/conversations?filter=waiting')).conversations.length, 1);
-});

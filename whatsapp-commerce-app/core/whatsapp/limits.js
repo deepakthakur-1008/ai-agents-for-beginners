@@ -14,6 +14,7 @@ export const LIMITS = {
   rowId: 200,
   cards: 10,
   cardText: 160,
+  callMinutes: 30 * 24 * 60,
 };
 
 const MB = 1024 * 1024;
