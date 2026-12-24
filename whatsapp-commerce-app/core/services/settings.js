@@ -79,7 +79,16 @@ const DEFAULTS = {
     hours: 'shop', // 'shop' follows the opening hours, 'always' ignores them
     callback: true, // someone who calls the shop may also be called back
     missed: { enabled: true, text: 'Sorry we missed your call, {name}. Tell us here what you need and we will get back to you.' },
-    recording: { enabled: false, reason: 'to give you better service', language: 'en_US' },
+    recording: {
+      when: 'never', // or 'button', when the person on the call starts it, or 'always'
+      // WhatsApp's own recorder says this out loud. It joins every call once a number is connected.
+      reason: 'to give you better service',
+      language: 'en_US',
+      // When this app records, the customer hears the owner's own words, or two beeps, and gets a message.
+      announcement: '',
+      text: 'We record this call so that we can help you better.',
+      keepDays: 90,
+    },
   },
   inbox: { readReceipts: true },
   // Prices per message, and for calls per minute.
@@ -99,7 +108,7 @@ const RATES = {
 const COST_KEYS = ['marketing', 'utility', 'authentication', 'service', 'calls'];
 
 /** Languages WhatsApp can announce a recording in. */
-export const RECORDING_LANGUAGES = ['en_US', 'hi', 'es', 'pt_BR', 'fr', 'de', 'it', 'nl', 'vi', 'te', 'kn'];
+const RECORDING_LANGUAGES = ['en_US', 'hi', 'es', 'pt_BR', 'fr', 'de', 'it', 'nl', 'vi', 'te', 'kn'];
 
 export const FREE_REPLIES = 1000;
 
@@ -206,9 +215,13 @@ export function settingsService({ db, secrets, emit }) {
       if (!['shop', 'always'].includes(next.hours)) fail('Choose when customers can call.');
       next.missed = { enabled: Boolean(next.missed.enabled), text: clean(next.missed.text, 900) };
       if (next.missed.enabled && !next.missed.text) fail('Write the message, or switch it off.');
-      next.recording = { enabled: Boolean(next.recording.enabled), reason: oneLine(next.recording.reason, 250), language: next.recording.language };
-      if (next.recording.enabled && !next.recording.reason) fail('Say why calls are recorded. WhatsApp reads it out at the start of each call.');
-      if (!RECORDING_LANGUAGES.includes(next.recording.language)) fail('Choose a language from the list.');
+      const recording = { ...next.recording, reason: oneLine(next.recording.reason, 250), text: clean(next.recording.text, 600), keepDays: Number(next.recording.keepDays) };
+      if (!['never', 'button', 'always'].includes(recording.when)) fail('Choose when calls are recorded.');
+      if (recording.when === 'always' && !recording.reason) fail('Say why calls are recorded. WhatsApp reads it out at the start of each call.');
+      if (recording.when !== 'never' && !recording.text) fail('Write what customers get in the chat when a call is recorded.');
+      if (!RECORDING_LANGUAGES.includes(recording.language)) fail('Choose a language from the list.');
+      if (!(recording.keepDays >= 1 && recording.keepDays <= 3650)) fail('Choose how long recordings are kept.');
+      next.recording = recording;
       return next;
     },
     payments(input) {

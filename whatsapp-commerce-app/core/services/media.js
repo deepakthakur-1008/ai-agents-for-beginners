@@ -9,6 +9,7 @@ export function sniff(bytes, claimed) {
   if (bytes[0] === 0xff && bytes[1] === 0xd8 && bytes[2] === 0xff) return 'image/jpeg';
   if (bytes[0] === 0x89 && text(bytes, 1, 4) === 'PNG') return 'image/png';
   if (text(bytes, 0, 4) === 'RIFF' && text(bytes, 8, 12) === 'WEBP') return 'image/webp';
+  if (text(bytes, 0, 4) === 'RIFF' && text(bytes, 8, 12) === 'WAVE') return 'audio/wav';
   if (text(bytes, 0, 4) === 'GIF8') return 'image/gif';
   if (text(bytes, 0, 4) === '%PDF') return 'application/pdf';
   if (text(bytes, 0, 4) === 'OggS') return 'audio/ogg';
@@ -62,13 +63,18 @@ export function mediaService({ db, now, files }) {
     async upload(bytes, { mime, filename, purpose }) {
       let data = bytes;
       let type = sniff(bytes, mime);
-      if (purpose === 'voice' && type.endsWith('/webm')) {
+      if (['voice', 'recording'].includes(purpose) && type.endsWith('/webm')) {
         try {
           data = webmToOgg(bytes);
         } catch (error) {
           fail(error.message);
         }
         type = 'audio/ogg';
+      }
+      // Never sent to WhatsApp, so its limits do not count. An hour takes about 15 MB.
+      if (purpose === 'recording') {
+        if (!type.startsWith('audio/')) fail('That is not a recording of a call.');
+        return { id: await save(data, { mime: type, filename: `${filename}.${{ 'audio/mp4': 'm4a', 'audio/mpeg': 'mp3', 'audio/wav': 'wav' }[type] ?? 'ogg'}` }) };
       }
       const isPhoto = ['product', 'photo'].includes(purpose);
       const kind = isPhoto ? 'image' : purpose === 'sticker' ? 'sticker' : fileKind(type);

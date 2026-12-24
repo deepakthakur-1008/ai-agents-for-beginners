@@ -1,15 +1,16 @@
 import {
-  ArrowUp, Contact as ContactIcon, ExternalLink, FileText, FileType2, House, Images, LayoutList, Lock, MapPin, MapPinned, MessageSquareReply, Mic, Package, PhoneCall, Plus, ShoppingBag, Smile, StickyNote, Trash2, X, type LucideIcon,
+  ArrowUp, Contact as ContactIcon, ExternalLink, FileText, FileType2, House, Images, LayoutList, Lock, MapPin, MapPinned, MessageSquareReply, Mic, Package, PhoneCall, Plus, ShoppingBag, Smile, StickyNote, X, type LucideIcon,
 } from 'lucide-react';
 import { useEffect, useRef, useState, type ClipboardEvent, type KeyboardEvent } from 'react';
 import { Link } from 'wouter';
 import { TypeIcon } from '../../chat/Bubble';
+import { Recording } from '../../chat/Recording';
 import { post, upload } from '../../lib/api';
-import { firstName, seconds, waLink } from '../../lib/format';
+import { firstName, waLink } from '../../lib/format';
 import { useMedia, useNow } from '../../lib/hooks';
 import { recordVoice, type Recorder } from '../../lib/media';
 import type { ConversationDetails, Message } from '../../lib/types';
-import { Button, Dialog, Empty, IconButton, Popover, Segmented, ask, cx, toast, toastError } from '../../ui/kit';
+import { Button, Dialog, Empty, IconButton, Popover, Segmented, ask, cx, toastError } from '../../ui/kit';
 import { callCustomer } from '../calls';
 import { useMe, useQuickReplies } from '../data';
 import { AskCustomer, SendContact, SendFiles, SendLocation } from './attach';
@@ -317,33 +318,6 @@ function EmojiOrSticker({ onEmoji, onSticker }: { onEmoji: (emoji: string) => vo
     <div className="emoji-box">
       <Segmented label="Emoji or stickers" value={tab} onChange={setTab} options={[{ value: 'emoji', label: 'Emoji' }, { value: 'stickers', label: 'Stickers' }]} />
       {tab === 'emoji' ? <EmojiPicker onPick={onEmoji} /> : <Stickers onPick={onSticker} />}
-    </div>
-  );
-}
-
-function Recording({ recorder, onDone }: { recorder: Recorder; onDone: (sound: Blob | null) => void }) {
-  const [started] = useState(Date.now);
-  const [levels, setLevels] = useState<number[]>([]);
-  const kept = useRef(false);
-  useEffect(() => {
-    const timer = setInterval(() => setLevels((list) => [...list.slice(-47), recorder.level()]), 90);
-    return () => {
-      clearInterval(timer);
-      if (!kept.current) recorder.cancel();
-    };
-  }, [recorder]);
-  const passed = (Date.now() - started) / 1000;
-  const finish = async () => {
-    if (passed < 0.6) return toast('Too short. Speak first, then press send.', 'bad');
-    kept.current = true;
-    onDone(await recorder.stop());
-  };
-  return (
-    <div className="write recording-bar">
-      <IconButton label="Throw away" icon={Trash2} onClick={() => { kept.current = true; recorder.cancel(); onDone(null); }} />
-      <span className="time" role="timer">{seconds(passed)}</span>
-      <span className="levels" aria-hidden>{levels.map((level, index) => <i key={index} style={{ height: `${10 + level * 90}%` }} />)}</span>
-      <IconButton label="Send voice message" icon={ArrowUp} className="send" onClick={finish} />
     </div>
   );
 }

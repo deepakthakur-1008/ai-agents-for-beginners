@@ -104,6 +104,8 @@ a.list-row:hover, button.list-row:hover { background: var(--hover); }
 .call-who strong, .call-who small { display: block; }
 .call-who strong { overflow: hidden; text-overflow: ellipsis; }
 .call-who small { opacity: 0.85; font-variant-numeric: tabular-nums; }
+.on-tape { margin-left: 8px; white-space: nowrap; }
+.on-tape i { display: inline-block; width: 8px; height: 8px; margin-right: 5px; border-radius: 50%; background: #ff6b6b; }
 .call-card > div { display: flex; flex: none; gap: 10px; align-items: center; }
 .call-stack :focus-visible { outline-color: #9fd6ff; }
 .call-card .icon-btn { color: #fff; }

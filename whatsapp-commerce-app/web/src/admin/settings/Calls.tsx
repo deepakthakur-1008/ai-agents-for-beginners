@@ -1,5 +1,11 @@
+import { Check, Mic, Trash2 } from 'lucide-react';
+import { useState } from 'react';
 import { Link } from 'wouter';
-import { Field, Input, Segmented, Select, Switch, TextArea } from '../../ui/kit';
+import { Player } from '../../chat/Player';
+import { Recording } from '../../chat/Recording';
+import { mediaUrl, upload } from '../../lib/api';
+import { recordVoice, type Recorder } from '../../lib/media';
+import { Button, Field, Input, Segmented, Select, Switch, TextArea, toastError, useAction } from '../../ui/kit';
 import { useMe, useSettings } from '../data';
 import { Panel, SettingsForm, useSection } from './section';
 
@@ -17,6 +23,7 @@ export function CallSettings() {
   const { value: calls, change } = form;
   const { hours, store } = data!;
   const missed = (values: Partial<typeof calls.missed>) => change({ missed: { ...calls.missed, ...values } });
+  const { when } = calls.recording;
   const recording = (values: Partial<typeof calls.recording>) => change({ recording: { ...calls.recording, ...values } });
   const country = new Intl.DisplayNames('en', { type: 'region' }).of(store.country);
   return (
@@ -46,20 +53,51 @@ export function CallSettings() {
             <Switch label="A call from them counts as a yes" hint="Someone who called you can be called back for 7 days, without being asked." checked={calls.callback} onChange={(callback) => change({ callback })} />
             <p className="hint">Add the price per minute under <Link href="/settings/costs">Prices</Link>, and your reports show what calls cost.</p>
           </Panel>
-          <Panel title="Recording">
-            <Switch label="Record calls" hint="WhatsApp first tells both people, out loud. You find the recording with the call, and it is deleted after 90 days." checked={calls.recording.enabled} onChange={(enabled) => recording({ enabled })} />
-            {calls.recording.enabled && (
+          <Panel title="Recording" text="Listen to a call again later. You find the recording with the call and in the chat. Only your team can open it.">
+            <Field label="Record calls"><Segmented label="Record calls" value={when} onChange={(next) => recording({ when: next })} options={[{ value: 'never', label: 'Never' }, { value: 'button', label: 'When I press Record' }, { value: 'always', label: 'Every call' }]} wrap /></Field>
+            {when === 'button' && <p className="hint">The round button in the call window starts and stops the recording.</p>}
+            {when === 'always' && (
               <>
+                <p className="hint">WhatsApp records, and says so to both people when the call starts. {connected ? 'If it cannot, this app records the call itself.' : 'Until your number is connected, this app records your practice calls itself.'}</p>
                 <div className="row">
-                  <Field label="Why you record" hint="WhatsApp says this at the start of the call."><Input value={calls.recording.reason} maxLength={250} onChange={(event) => recording({ reason: event.target.value })} /></Field>
-                  <Field label="Language of that sentence"><Select value={calls.recording.language} onChange={(event) => recording({ language: event.target.value })}>{LANGUAGES.map(([code, name]) => <option key={code} value={code}>{name}</option>)}</Select></Field>
+                  <Field label="Why you record" hint="WhatsApp says this out loud."><Input value={calls.recording.reason} maxLength={250} onChange={(event) => recording({ reason: event.target.value })} /></Field>
+                  <Field label="Language WhatsApp speaks"><Select value={calls.recording.language} onChange={(event) => recording({ language: event.target.value })}>{LANGUAGES.map(([code, name]) => <option key={code} value={code}>{name}</option>)}</Select></Field>
                 </div>
-                <p className="warning">Check what the law says where you and your customers live. Some places ask for more than an announcement.{!connected && ' Practice calls are not recorded.'}</p>
+              </>
+            )}
+            {when !== 'never' && (
+              <>
+                <Field label={when === 'always' ? 'Your own words, for when this app records' : 'Your announcement'} hint="Customers hear it when the recording starts. Without it they hear two beeps, and you tell them yourself.">
+                  <Announcement value={calls.recording.announcement} onChange={(announcement) => recording({ announcement })} />
+                </Field>
+                <Field label="Message they get in the chat" hint="When this app starts to record, if they wrote to you in the last 24 hours."><TextArea value={calls.recording.text} rows={2} max={600} onChange={(event) => recording({ text: event.target.value })} /></Field>
+                <Field label="Delete recordings after">
+                  <Select value={calls.recording.keepDays} onChange={(event) => recording({ keepDays: Number(event.target.value) })}>{[7, 30, 90, 365].map((days) => <option key={days} value={days}>{days === 365 ? '1 year' : `${days} days`}</option>)}</Select>
+                </Field>
+                <p className="warning">Check what the law says where you and your customers live. In many places a customer must agree before you record.</p>
               </>
             )}
           </Panel>
         </>
       )}
     </SettingsForm>
+  );
+}
+
+/** What the owner says once, and every customer hears. */
+function Announcement({ value, onChange, ...rest }: { value: string; onChange: (media: string) => void; id?: string; 'aria-describedby'?: string }) {
+  const [recorder, setRecorder] = useState<Recorder | null>(null);
+  const [save, saving] = useAction(async (sound: Blob) => onChange((await upload(sound, { purpose: 'voice', filename: 'announcement.ogg' })).id));
+  const done = (sound: Blob | null) => {
+    setRecorder(null);
+    if (sound) void save(sound);
+  };
+  if (recorder) return <Recording recorder={recorder} label="Use this recording" icon={Check} onDone={done} />;
+  return (
+    <div className="announcement" {...rest}>
+      {value && <Player key={value} src={mediaUrl(value)} voice name="announcement" />}
+      <Button small icon={Mic} busy={saving} onClick={() => recordVoice().then(setRecorder, toastError)}>{value ? 'Record again' : 'Record your announcement'}</Button>
+      {value && <Button small kind="quiet" icon={Trash2} onClick={() => onChange('')}>Remove</Button>}
+    </div>
   );
 }

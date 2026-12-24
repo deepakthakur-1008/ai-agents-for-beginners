@@ -1,4 +1,5 @@
 import type { ReactNode } from 'react';
+import { plural } from '../lib/format';
 import { useShop } from './data';
 import { useTitle } from './parts';
 
@@ -24,7 +25,7 @@ export function PrivacyPage() {
         <li>Your name, WhatsApp number and delivery address.</li>
         <li>What you ordered, how you chose to pay and whether it was paid.</li>
         <li>The messages you and we send each other on WhatsApp, with photos and files.</li>
-        <li>When we called each other and for how long.{recordsCalls && ' Some calls are recorded. You hear this at the start of the call.'}</li>
+        <li>When we called each other and for how long.{recordsCalls && ` Some calls are recorded. We tell you when this happens, and delete the recording after ${plural(recordsCalls.days, 'day')}.`}</li>
       </ul>
       <h2>What we use it for</h2>
       <p>To deliver your order, tell you how it is going, answer your questions, and keep the records that shops must keep by law.</p>

@@ -5,8 +5,8 @@ import { seconds } from '../lib/format';
 const SPEEDS = [1, 1.5, 2];
 let playing: HTMLAudioElement | null = null;
 
-/** A voice message or a song. Only one plays at a time. */
-export function Player({ src, voice }: { src: string; voice?: boolean }) {
+/** A voice message, a recorded call or a song. Only one plays at a time. */
+export function Player({ src, voice, name = voice ? 'voice message' : 'sound' }: { src: string; voice?: boolean; name?: string }) {
   const audio = useRef<HTMLAudioElement>(null);
   const [state, setState] = useState({ on: false, at: 0, length: 0 });
   const [speed, setSpeed] = useState(1);
@@ -28,7 +28,7 @@ export function Player({ src, voice }: { src: string; voice?: boolean }) {
   const Icon = voice ? Mic : Music;
   return (
     <div className="player">
-      <button type="button" className="play" onClick={toggle} aria-label={state.on ? 'Pause' : voice ? 'Play voice message' : 'Play'}>
+      <button type="button" className="play" onClick={toggle} aria-label={`${state.on ? 'Pause' : 'Play'} ${name}`}>
         {state.on ? <Pause aria-hidden /> : <Play aria-hidden />}
       </button>
       <div className="player-line">

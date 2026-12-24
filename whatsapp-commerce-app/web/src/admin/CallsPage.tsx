@@ -1,4 +1,4 @@
-import { Check, MessageCircle, Phone, PhoneCall, PhoneIncoming, PhoneMissed, PhoneOff, PhoneOutgoing, Search, Settings2, Smartphone, Trash2, X, type LucideIcon } from 'lucide-react';
+import { Check, Download, MessageCircle, Phone, PhoneCall, PhoneIncoming, PhoneMissed, PhoneOff, PhoneOutgoing, Search, Settings2, Smartphone, Trash2, X, type LucideIcon } from 'lucide-react';
 import { useState } from 'react';
 import { Link, useLocation, useSearch } from 'wouter';
 import { Player } from '../chat/Player';
@@ -125,7 +125,8 @@ function Row({ group }: { group: Call[] }) {
       </div>
       {recording && (
         <div className="call-recording">
-          <Player src={mediaUrl(recording)} voice />
+          <Player src={mediaUrl(recording)} voice name="recording" />
+          <a className="icon-btn" href={`${mediaUrl(recording)}?download`} download aria-label="Download the recording" title="Download the recording"><Download aria-hidden /></a>
           <IconButton label="Delete the recording" icon={Trash2} onClick={forget} />
         </div>
       )}

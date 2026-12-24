@@ -80,6 +80,18 @@ test('files: private ones need a sign-in, and nothing can run as a page', async 
   assert.equal((await call('/api/media', { method: 'POST', body: png, as: '' })).status, 401);
 });
 
+test('the recording of a call can be sent by the team only', async () => {
+  const send = (id, as) => call(`/api/calls/${id}/recording`, { method: 'POST', body: Uint8Array.from([0x4f, 0x67, 0x67, 0x53, 0, 2, 0, 0]), headers: { 'content-type': 'audio/ogg' }, as });
+  const { calls } = (await call('/api/calls')).data;
+  const answered = calls.find((c) => c.connectedAt && !c.recording);
+  assert.equal((await send(answered.id, null)).status, 401);
+  assert.equal((await send('call_nobody')).status, 404);
+  assert.equal((await send(answered.id)).status, 200);
+  const { recording } = (await call('/api/calls')).data.calls.find((c) => c.id === answered.id);
+  assert.equal((await call(`/media/${recording}`)).headers.get('content-type'), 'audio/ogg');
+  assert.equal((await call(`/media/${recording}`, { as: null })).status, 401);
+});
+
 test('secrets are encrypted on disk', async () => {
   await call('/api/connection', { method: 'POST', body: { phoneNumberId: '111', wabaId: '222', appId: '333', accessToken: 'EAAtoken', appSecret: 'shhh' } });
   const saved = app.core.db.get("SELECT value FROM settings WHERE key = 'whatsapp'").value;

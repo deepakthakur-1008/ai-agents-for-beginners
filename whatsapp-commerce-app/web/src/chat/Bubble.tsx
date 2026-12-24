@@ -96,7 +96,7 @@ function CallLine({ message, phone }: PartProps) {
   return (
     <>
       <p className={cx('call-line', missed && incoming && 'missed')}><Icon aria-hidden /> {phone ? (OTHER_SIDE[text] ?? text) : text}</p>
-      {c.recording && !phone && <Player src={mediaUrl(c.recording)} voice />}
+      {c.recording && !phone && <Player src={mediaUrl(c.recording)} voice name="recording" />}
     </>
   );
 }

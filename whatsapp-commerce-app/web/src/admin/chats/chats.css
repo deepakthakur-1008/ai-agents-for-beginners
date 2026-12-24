@@ -103,10 +103,6 @@
 .closed > svg { width: 20px; height: 20px; color: var(--ink-3); }
 .closed p { font-size: 14.5px; color: var(--ink-2); max-width: 68ch; }
 .closed > div { display: flex; flex-wrap: wrap; gap: 6px; justify-content: flex-end; }
-.recording-bar { align-items: center; gap: 12px; }
-.recording-bar .time { font-weight: 650; font-variant-numeric: tabular-nums; min-width: 42px; }
-.levels { flex: 1; min-width: 0; height: 32px; display: flex; align-items: center; justify-content: flex-end; gap: 3px; overflow: hidden; }
-.levels i { flex: none; width: 3px; border-radius: 3px; background: var(--danger); }
 .drop { position: fixed; inset: 0; z-index: 9; display: grid; place-content: center; justify-items: center; gap: 12px; background: color-mix(in srgb, var(--primary-soft) 92%, transparent); color: var(--primary-ink); font-size: 20px; font-weight: 700; pointer-events: none; }
 .drop svg { width: 44px; height: 44px; }
 .viewer { max-width: none; max-height: none; width: 100vw; height: 100dvh; margin: 0; padding: 20px; border: 0; background: rgb(6 14 11 / 94%); color: #fff; }

@@ -1,15 +1,16 @@
-import { Mic, MicOff, Phone, PhoneCall, PhoneOff } from 'lucide-react';
+import { CircleDot, CircleStop, Mic, MicOff, Phone, PhoneCall, PhoneOff } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
 import { Link, useLocation } from 'wouter';
-import { get, post } from '../lib/api';
+import { get, mediaUrl, post } from '../lib/api';
 import { firstName, moment, seconds } from '../lib/format';
 import { useNow, useStored } from '../lib/hooks';
 import { useLive } from '../lib/live';
+import { collect, sendLeftovers } from '../lib/recordings';
 import { chime, ring, ringback } from '../lib/sound';
 import type { Call } from '../lib/types';
-import { openVoice, type Voice } from '../lib/voice';
+import { openVoice, type CallRecorder, type Voice } from '../lib/voice';
 import { Avatar, Button, Dialog, Field, IconButton, Loading, OnTop, Problem, TextArea, cx, toast, toastError, useAction } from '../ui/kit';
-import { useCalling, useCallsNow, useMe } from './data';
+import { useCalling, useCallsNow, useMe, useSettings } from './data';
 
 interface Target { chatId: string; name: string }
 
@@ -29,13 +30,24 @@ interface Mine extends Target { call: Call | null }
 function useLine() {
   const [mine, setMine] = useState<Mine | null>(null);
   const [muted, setMuted] = useState(false);
+  const [recording, setRecording] = useState(false);
+  const announcement = useSettings().data?.calls.recording.announcement;
+  const tape = useRef<{ recorder: CallRecorder; sound: ReturnType<typeof collect> } | null>(null);
+  const wanted = useRef(false); // recording was started and not stopped again
   const voice = useRef<Voice | null>(null);
   const current = useRef<Mine | null>(null);
   const joined = useRef(false); // their half of the connection has been used
   const news = useRef<Map<string, Call> | null>(null); // what we hear while we are still connecting
   current.current = mine;
 
+  const want = (on: boolean) => {
+    wanted.current = on;
+    setRecording(on);
+  };
   const stop = () => {
+    if (tape.current) void keep(tape.current);
+    tape.current = null;
+    want(false);
     voice.current?.close();
     voice.current = null;
     news.current = null;
@@ -59,6 +71,31 @@ function useLine() {
   };
 
   const end = (id?: string) => id && void post(`/calls/${id}/end`).catch(() => {});
+
+  /** Records the call, or goes on after a pause. The customer hears it, and the server tells them in the chat. */
+  const record = async () => {
+    const own = voice.current;
+    const { call, name } = current.current ?? {};
+    if (!own || !call) return;
+    want(true);
+    try {
+      await post(`/calls/${call.id}/record`);
+    } catch (error) {
+      if (voice.current === own) want(false);
+      return toastError(error);
+    }
+    if (voice.current !== own || !wanted.current) return;
+    if (tape.current) tape.current.recorder.resume();
+    else {
+      const sound = collect(call.id);
+      tape.current = { sound, recorder: own.record(announcement ? mediaUrl(announcement) : null, sound.add) };
+    }
+    if (!announcement) toast(`${firstName(name!)} hears two beeps. Please also say that you record the call.`);
+  };
+  const pause = () => {
+    tape.current?.recorder.pause();
+    want(false);
+  };
 
   /** Opens the microphone, then makes or answers the call. Hanging up in the meantime stops it at any point. */
   const begin = async (who: Mine, join: (own: Voice) => Promise<Call>) => {
@@ -108,6 +145,12 @@ function useLine() {
 
   useEffect(() => () => voice.current?.close(), []);
 
+  // When every call is recorded and WhatsApp does not do it, this browser starts as soon as they talk.
+  const automatic = mine?.call?.status === 'active' && mine.call.records === 'auto';
+  useEffect(() => {
+    if (automatic && !tape.current) void record();
+  }, [automatic]);
+
   const ringing = mine?.call?.direction === 'out' && mine.call.status === 'ringing' && mine.call.rings;
   useEffect(() => (ringing ? ringback() : undefined), [ringing]);
 
@@ -131,6 +174,8 @@ function useLine() {
   return {
     mine,
     muted,
+    recording,
+    record: () => (recording ? pause() : void record()),
     start: ({ chatId, name }: Target) =>
       begin({ chatId, name, call: null }, async (own) => post<Call>(`/conversations/${chatId}/call`, { sdp: await own.offer() })),
     answer: (call: Call) =>
@@ -146,6 +191,17 @@ function useLine() {
   };
 }
 
+/** Sends a finished recording to the server. The person can go on working in the meantime. */
+async function keep({ recorder, sound }: { recorder: CallRecorder; sound: ReturnType<typeof collect> }) {
+  await recorder.finish();
+  try {
+    if ((await sound.deliver()) === 'saved') toast('Recording saved');
+    else toast('The recording waits in this browser until the connection is back.', 'bad');
+  } catch (error) {
+    toastError(error);
+  }
+}
+
 /** Rings when a customer calls, and shows the call you are on. It sits above every screen. */
 export function CallCenter() {
   const { data: now = [] } = useCallsNow();
@@ -157,6 +213,10 @@ export function CallCenter() {
   const incoming = now.filter((call) => call.direction === 'in' && call.status === 'ringing' && call.session && call.id !== mine?.call?.id && !turnedAway.includes(call.id));
   const first = incoming[0]?.id;
   const talking = Boolean(mine);
+
+  // A recording from before the browser was closed, or the connection was lost.
+  useEffect(() => void sendLeftovers(), []);
+  useLive(({ type }) => type === 'reconnected' && void sendLeftovers());
 
   useEffect(() => {
     if (!first || !sound) return undefined;
@@ -179,7 +239,10 @@ export function CallCenter() {
       {(mine || incoming.length > 0) && (
         <OnTop className="call-stack">
           {mine && (
-            <Card name={mine.name} chatId={mine.chatId} status={<Status call={mine.call} />}>
+            <Card name={mine.name} chatId={mine.chatId} status={<Status call={mine.call} recording={line.recording} />}>
+              {mine.call?.status === 'active' && ['auto', 'button'].includes(mine.call.records ?? '') && (
+                <IconButton label={line.recording ? 'Stop recording' : 'Record this call'} icon={line.recording ? CircleStop : CircleDot} active={line.recording} onClick={line.record} />
+              )}
               <IconButton label={line.muted ? 'Turn your microphone on' : 'Mute'} icon={line.muted ? MicOff : Mic} active={line.muted} onClick={line.mute} />
               <button type="button" className="round red" aria-label="Hang up" title="Hang up" onClick={line.hangUp}><PhoneOff aria-hidden /></button>
             </Card>
@@ -215,9 +278,11 @@ function Card({ name, chatId, status, urgent, children }: { name: string; chatId
   );
 }
 
-function Status({ call }: { call: Call | null }) {
+function Status({ call, recording }: { call: Call | null; recording: boolean }) {
   const now = useNow(1000);
-  if (call?.status === 'active' && call.connectedAt) return seconds(Math.max(0, now - call.connectedAt) / 1000);
+  if (call?.status === 'active' && call.connectedAt) {
+    return <>{seconds(Math.max(0, now - call.connectedAt) / 1000)}{(recording || call.records === 'whatsapp') && <span className="on-tape"><i />{recording ? 'Recording' : 'WhatsApp records'}</span>}</>;
+  }
   if (!call || call.direction === 'in') return 'Connecting…';
   return call.rings ? 'Ringing…' : 'Calling…';
 }

@@ -1,4 +1,4 @@
-import type { Uploaded } from './types';
+import type { Call, Uploaded } from './types';
 
 export class ApiError extends Error {
   constructor(message: string, readonly status: number, readonly code: string) {
@@ -43,6 +43,9 @@ export function upload(file: Blob, { purpose = '', filename = '' } = {}) {
   const query = new URLSearchParams({ filename: name, ...(purpose && { purpose }) });
   return read<Uploaded>(fetch(`/api/media?${query}`, { method: 'POST', headers: { 'content-type': file.type || 'application/octet-stream' }, body: file }));
 }
+
+/** Saves what was recorded of a call. */
+export const sendSound = (call: string, sound: Blob) => read<Call>(fetch(`/api/calls/${call}/recording`, { method: 'POST', headers: { 'content-type': sound.type }, body: sound }));
 
 export const mediaUrl = (id: string) => `/media/${id}`;
 export const queryText = (values: Record<string, string | number | undefined>) =>

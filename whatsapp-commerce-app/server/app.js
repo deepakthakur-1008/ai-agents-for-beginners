@@ -110,15 +110,18 @@ export function createApp({ core, address, files, distDir, trustProxy = false })
     return undefined;
   });
 
-  app.post('/api/media', express.raw({ type: () => true, limit: '101mb' }), async (request, response) => {
-    if (!request.person) return response.sendStatus(401);
-    try {
-      const { purpose, filename } = request.query;
-      return response.json(await core.media.upload(new Uint8Array(request.body), { mime: request.headers['content-type'], filename, purpose }));
-    } catch (error) {
-      return say(response, error);
-    }
-  });
+  /** Takes a file from someone who is signed in. */
+  const takeFile = (path, save) =>
+    app.post(path, express.raw({ type: () => true, limit: '101mb' }), async (request, response) => {
+      if (!request.person) return response.sendStatus(401);
+      try {
+        return response.json(await save(request, new Uint8Array(request.body), request.headers['content-type']));
+      } catch (error) {
+        return say(response, error);
+      }
+    });
+  takeFile('/api/media', ({ query }, bytes, mime) => core.media.upload(bytes, { mime, filename: query.filename, purpose: query.purpose }));
+  takeFile('/api/calls/:id/recording', ({ params }, bytes, mime) => core.calls.keepRecording(params.id, bytes, mime));
 
   app.get('/api/qr', async (request, response) => {
     const text = String(request.query.text ?? '').slice(0, 1000);

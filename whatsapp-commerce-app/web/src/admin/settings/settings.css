@@ -102,3 +102,5 @@ ul.how { list-style: disc; }
 @media (max-width: 360px) {
   .days .input::-webkit-calendar-picker-indicator { display: none; }
 }
+.announcement { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.announcement .player { flex: 1 1 240px; max-width: 420px; }

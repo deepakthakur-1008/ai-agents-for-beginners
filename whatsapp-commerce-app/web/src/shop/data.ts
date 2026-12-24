@@ -22,7 +22,8 @@ export interface ShopInfo {
   canFindOrders: boolean;
   categories: { name: string; count: number }[];
   payments: { id: string; label: string; hint: string }[];
-  recordsCalls: boolean;
+  /** How long recordings of calls are kept, if any are made. */
+  recordsCalls: { days: number } | false;
   /** The shop is not open yet, so nothing that happens here is real. */
   practice: boolean;
   paused: boolean;

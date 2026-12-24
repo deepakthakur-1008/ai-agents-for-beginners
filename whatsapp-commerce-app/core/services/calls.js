@@ -8,7 +8,6 @@ const RINGS_FOR = 2 * MINUTE; // WhatsApp itself stops after about one minute.
 const LONGEST = 4 * HOUR;
 const FOREVER = 9e15;
 const UNANSWERED_LIMIT = 4; // After this many in a row, WhatsApp takes the permission back.
-export const KEEP_RECORDINGS = 90 * DAY;
 
 const TEXT = {
   ringing: { in: 'Incoming call', out: 'Calling' },
@@ -41,8 +40,17 @@ export function callService({ db, now, emit, api, settings, alerts, contacts, co
   const target = (contact) => ({ waId: contact.wa_id, bsuid: contact.bsuid });
 
   // Only useful while a call is going on, so these stay in memory.
-  const live = new Map(); // call → { session, rings }
+  const live = new Map(); // call → { session, rings, records, told }
   const early = new Map(); // WhatsApp's ID → events that came before the call was saved here
+
+  /**
+   * Who records a call that is going on: 'whatsapp', this app by itself ('auto'), or this app when the
+   * person on the call presses the button ('button').
+   */
+  function records(call) {
+    if (OVER.includes(call.status)) return null;
+    return live.get(call.id)?.records ?? (settings.get('calls').recording.when === 'button' ? 'button' : null);
+  }
 
   function view(call) {
     const contact = contactOf(call);
@@ -59,6 +67,7 @@ export function callService({ db, now, emit, api, settings, alerts, contacts, co
       connectedAt: call.connected_at,
       endedAt: call.ended_at,
       recording: call.recording,
+      records: records(call),
       session: live.get(call.id)?.session ?? null,
       rings: Boolean(live.get(call.id)?.rings),
     };
@@ -246,14 +255,27 @@ export function callService({ db, now, emit, api, settings, alerts, contacts, co
     await messages.send(contact.id, { type: 'text', text: fill(missed.text, { name: contacts.firstName(contact, ''), store: settings.get('store').name }) }, { by: 'bot' });
   }
 
-  jobs.handle('call_recording', async ({ id: callId, file }) => {
-    const call = db.get('SELECT * FROM calls WHERE id = ?', callId);
-    if (!call || call.recording) return;
+  /** Saves the sound of a call with it. A second copy of the same call is not kept. */
+  async function saveRecording(id, bytes, mime) {
+    const call = row(id);
+    if (call.recording) return call;
+    const [day, time] = new Intl.DateTimeFormat('sv-SE', { timeZone: settings.get('store').timezone, dateStyle: 'short', timeStyle: 'short' }).format(call.started_at).split(' ');
+    const filename = `Call with ${contacts.displayName(contactOf(call))} ${day} ${time.replace(':', '.')}`;
+    const { id: file } = await media.upload(bytes, { mime, filename, purpose: 'recording' });
+    const saved = db.run('UPDATE calls SET recording = ? WHERE id = ? AND recording IS NULL', file, id).changes;
+    if (!saved) {
+      // Someone deleted the chat, or the same recording came in twice at the same moment.
+      await media.remove(file);
+      return row(id);
+    }
+    messages.updateContent(call.message_id, { recording: file });
+    return announce(id);
+  }
+
+  jobs.handle('call_recording', async ({ id, file }) => {
+    if (!db.get('SELECT 1 FROM calls WHERE id = ? AND recording IS NULL', id)) return;
     const { bytes, mime } = await api().download(file.metaId);
-    const id = await media.save(bytes, { mime: mime ?? file.mime ?? 'audio/ogg', filename: `call-${new Date(call.started_at).toISOString().slice(0, 10)}.ogg` });
-    db.run('UPDATE calls SET recording = ? WHERE id = ?', id, call.id);
-    messages.updateContent(call.message_id, { recording: id });
-    announce(call.id);
+    await saveRecording(id, bytes, mime ?? file.mime);
   });
 
   async function forgetRecording(call) {
@@ -286,17 +308,22 @@ export function callService({ db, now, emit, api, settings, alerts, contacts, co
   const mustBeOn = () => settings.get('calls').enabled || fail('Calls are switched off. Switch them on in Settings, Calls.', { code: 'calls_off' });
   const ongoing = (conversationId) => db.get("SELECT 1 FROM calls WHERE conversation_id = ? AND status IN ('ringing', 'active')", conversationId);
 
-  /** WhatsApp tells both people that the call is recorded. If it refuses to record, the call still goes ahead. */
+  /**
+   * Connects a call. When every call is recorded, WhatsApp's own recorder joins in and tells both people.
+   * If WhatsApp refuses it, or while practising, the app records the call itself.
+   */
   async function join(action, details) {
-    const { recording } = settings.get('calls');
-    if (!recording.enabled || api().mode !== 'live') return api().call(action, details);
+    const { when, reason, language } = settings.get('calls').recording;
+    if (when !== 'always' || api().mode !== 'live') {
+      return { result: await api().call(action, details), records: { always: 'auto', button: 'button' }[when] ?? null };
+    }
     try {
-      return await api().call(action, { ...details, recording: { status: 'ENABLED', purpose: recording.reason, announcement_language: recording.language } });
+      return { result: await api().call(action, { ...details, recording: { status: 'ENABLED', purpose: reason, announcement_language: language } }), records: 'whatsapp' };
     } catch (error) {
       if (error.code !== 'meta') throw error;
       const result = await api().call(action, details);
-      alerts.raise('recording', 'warning', `A call was not recorded, because WhatsApp refused it: ${error.message}`);
-      return result;
+      alerts.raise('recording', 'warning', `WhatsApp could not record a call, so this app recorded it instead: ${error.message}`);
+      return { result, records: 'auto' };
     }
   }
 
@@ -399,15 +426,17 @@ export function callService({ db, now, emit, api, settings, alerts, contacts, co
       if (!contacts.canMessage(contact)) fail(contact.demo ? 'This is a practice customer.' : 'WhatsApp is not connected yet.');
       if (!canCall(contact)) fail('This customer has not allowed you to call them. Ask for permission first.', { code: 'call_permission' });
       if (ongoing(conversationId)) fail('There is already a call with this customer.');
-      let result;
+      let joined;
       try {
-        result = await join('connect', { ...(contact.wa_id ? { to: contact.wa_id } : { recipient: contact.bsuid }), session: { sdp_type: 'offer', sdp } });
+        joined = await join('connect', { ...(contact.wa_id ? { to: contact.wa_id } : { recipient: contact.bsuid }), session: { sdp_type: 'offer', sdp } });
       } catch (error) {
         if (error.detail?.code === 138006) savePermission(contact.id, { allowed: false });
         throw error;
       }
-      const metaId = result.calls[0].id;
-      const call = announce(create(conversation, 'out', metaId, { by: user.id }).id);
+      const metaId = joined.result.calls[0].id;
+      const call = create(conversation, 'out', metaId, { by: user.id });
+      live.set(call.id, { records: joined.records });
+      announce(call.id);
       catchUp(metaId);
       return view(row(call.id));
     },
@@ -421,7 +450,8 @@ export function callService({ db, now, emit, api, settings, alerts, contacts, co
       try {
         // Connecting the sound first means nobody misses the first word. The call works without it too.
         await api().call('pre_accept', details).catch((error) => log.warn(`Call not prepared: ${error.message}`));
-        await join('accept', details);
+        const joined = await join('accept', details);
+        if (live.has(id)) live.set(id, { ...live.get(id), records: joined.records });
       } catch (error) {
         if (!OVER.includes(row(id).status)) finish(row(id), 'failed');
         throw error;
@@ -437,6 +467,34 @@ export function callService({ db, now, emit, api, settings, alerts, contacts, co
       const latest = row(id);
       if (OVER.includes(latest.status)) return view(latest);
       return view(finish(latest, decline ? 'declined' : latest.status === 'active' ? 'ended' : 'missed'));
+    },
+
+    // ---- Recording
+
+    /** The app starts to record. Once in each call, the customer reads it in the chat too, if WhatsApp still allows a message. */
+    async record(id) {
+      const call = row(id);
+      const { when, text } = settings.get('calls').recording;
+      if (when === 'never') fail('Recording is switched off. Switch it on in Settings, Calls.', { code: 'recording_off' });
+      if (call.status !== 'active') fail('That call has ended.', { status: 409 });
+      const contact = contactOf(call);
+      if (!live.get(id)?.told && contacts.canMessage(contact) && conversations.isOpen(conversations.row(call.conversation_id))) {
+        live.set(id, { ...live.get(id), told: true });
+        await messages.send(contact.id, { type: 'text', text: fill(text, { name: contacts.firstName(contact, ''), store: settings.get('store').name }) }, { by: 'bot' });
+      }
+      return view(row(id));
+    },
+
+    /** Takes what the browser recorded. It can come long after the call, when the connection was lost. */
+    async keepRecording(id, bytes, mime) {
+      const call = row(id);
+      if (!call.connected_at) fail('Nobody was on that call.');
+      return view(await saveRecording(id, bytes, mime));
+    },
+
+    async removeRecording(id) {
+      const call = row(id);
+      if (call.recording) await forgetRecording(call);
     },
 
     // ---- Settings
@@ -457,6 +515,8 @@ export function callService({ db, now, emit, api, settings, alerts, contacts, co
     /** Saves the choices in Settings, unless WhatsApp refuses them. */
     async update(input) {
       const before = structuredClone(settings.get('calls'));
+      const { announcement } = input?.recording ?? {};
+      if (announcement && !media.row(announcement).mime.startsWith('audio/')) fail('Record your announcement again.');
       const saved = settings.update('calls', input);
       try {
         await push();
@@ -464,6 +524,8 @@ export function callService({ db, now, emit, api, settings, alerts, contacts, co
         settings.save('calls', before);
         throw error;
       }
+      const old = before.recording.announcement;
+      if (old && old !== saved.recording.announcement) await media.remove(old);
       alerts.clear('calling');
       return saved;
     },
@@ -489,11 +551,6 @@ export function callService({ db, now, emit, api, settings, alerts, contacts, co
         talkTime: rows.reduce((sum, k) => sum + talk(k), 0),
         billedMinutes: made.reduce((sum, k) => sum + Math.ceil(talk(k) / 6000), 0) / 10,
       };
-    },
-
-    async removeRecording(id) {
-      const call = row(id);
-      if (call.recording) await forgetRecording(call);
     },
 
     /** Adds a finished call from the past, for the sample shop. */
@@ -527,7 +584,8 @@ export function callService({ db, now, emit, api, settings, alerts, contacts, co
       this.sweep();
     },
     async forgetOld() {
-      for (const call of db.all('SELECT * FROM calls WHERE recording IS NOT NULL AND started_at < ?', now() - KEEP_RECORDINGS)) await forgetRecording(call);
+      const { keepDays } = settings.get('calls').recording;
+      for (const call of db.all('SELECT * FROM calls WHERE recording IS NOT NULL AND started_at < ?', now() - keepDays * DAY)) await forgetRecording(call);
     },
   };
 }

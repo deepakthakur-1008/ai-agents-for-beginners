@@ -277,6 +277,8 @@ export interface Call {
   connectedAt: number | null;
   endedAt: number | null;
   recording: Id | null;
+  /** Who records a call that is going on: WhatsApp, this app by itself, or this app at the press of a button. */
+  records: 'whatsapp' | 'auto' | 'button' | null;
   /** The other side's half of the connection. Only while the call goes on. */
   session: { sdp_type: 'offer' | 'answer'; sdp: string } | null;
   /** The customer's phone is ringing. */
@@ -335,7 +337,7 @@ export interface Settings {
     hours: 'shop' | 'always';
     callback: boolean;
     missed: { enabled: boolean; text: string };
-    recording: { enabled: boolean; reason: string; language: string };
+    recording: { when: 'never' | 'button' | 'always'; reason: string; language: string; announcement: Id | ''; text: string; keepDays: number };
   };
   automations: {
     menu: { enabled: boolean; text: string };

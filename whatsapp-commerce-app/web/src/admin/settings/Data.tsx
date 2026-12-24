@@ -14,7 +14,7 @@ export function DataSettings() {
   const [load, loading] = useAction(() => post('/practice/sample'), 'Sample data is ready');
   return (
     <>
-      <Panel title="Save a copy" text="One file with your chats, customers, orders, products and settings. Photos and voice notes are kept next to it on your server, in the same folder.">
+      <Panel title="Save a copy" text="One file with your chats, customers, orders, products and settings. Photos, voice notes and recorded calls are kept next to it on your server, in the same folder.">
         <p className="hint">It has your customers’ details in it, so keep it somewhere only you can open.</p>
         <div className="buttons"><a className="btn" href="/download/backup"><Download aria-hidden /><span>Download a backup</span></a></div>
       </Panel>

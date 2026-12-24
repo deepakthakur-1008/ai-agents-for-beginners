@@ -429,13 +429,13 @@ test('live: a blocked caller is turned away without a trace', async () => {
   assert.equal((await world.api('GET', '/calls')).calls.length, 0);
 });
 
-test('live: calls are recorded only when switched on, and kept for 90 days', async () => {
-  const { meta, world, about, rings, conversationId } = await liveWorld();
-  await assert.rejects(world.api('PATCH', '/settings/calls', { recording: { enabled: true, reason: '' } }), /Say why/);
-  await world.api('PATCH', '/settings/calls', { recording: { enabled: true, reason: 'to train our team', language: 'hi' } });
+test('live: WhatsApp records every call when switched on, and the recording is kept for 90 days', async () => {
+  const { meta, world, about, rings } = await liveWorld();
+  await assert.rejects(world.api('PATCH', '/settings/calls', { recording: { when: 'always', reason: '' } }), /Say why/);
+  await world.api('PATCH', '/settings/calls', { recording: { when: 'always', reason: 'to train our team', language: 'hi' } });
   rings('wacid.R');
   let [call] = await world.api('GET', '/calls/now');
-  await world.api('POST', `/calls/${call.id}/answer`, { sdp: ANSWER.sdp });
+  assert.equal((await world.api('POST', `/calls/${call.id}/answer`, { sdp: ANSWER.sdp })).records, 'whatsapp');
   assert.ok(!('recording' in meta.calls()[0]));
   assert.deepEqual(meta.calls()[1].recording, { status: 'ENABLED', purpose: 'to train our team', announcement_language: 'hi' });
   await world.api('POST', `/calls/${call.id}/end`);
@@ -445,18 +445,86 @@ test('live: calls are recorded only when switched on, and kept for 90 days', asy
   const [{ recording }] = (await world.api('GET', '/calls')).calls;
   assert.equal(world.core.media.row(recording).is_public, 0);
   assert.equal((await world.core.media.read(recording)).mime, 'audio/ogg');
+  assert.match(world.core.media.row(recording).filename, /^Call with .+ 2026-12-24 12\.00\.ogg$/);
   await world.pass(91 * DAY);
   await world.pass(HOUR);
   assert.equal((await world.api('GET', '/calls')).calls[0].recording, null);
   await assert.rejects(world.core.media.read(recording), /not found/);
 
-  // A country or number where recording is not allowed: the customer still gets an answer.
+  // A country or number where WhatsApp cannot record: the customer still gets an answer, and the app records.
   meta.refuseCall = (body) => body.recording && { code: 100, message: 'Recording is not available' };
   rings('wacid.S', { timestamp: at(world) });
   [call] = await world.api('GET', '/calls/now');
-  assert.equal((await world.api('POST', `/calls/${call.id}/answer`, { sdp: ANSWER.sdp })).status, 'active');
-  assert.match((await world.api('GET', '/home')).alerts[0].text, /was not recorded/);
-  assert.ok(conversationId);
+  const answered = await world.api('POST', `/calls/${call.id}/answer`, { sdp: ANSWER.sdp });
+  assert.equal(answered.status, 'active');
+  assert.equal(answered.records, 'auto');
+  assert.match((await world.api('GET', '/home')).alerts[0].text, /this app recorded it instead/);
+});
+
+test('the app records a call itself: the customer is told once, and the sound is kept with the call', async () => {
+  const world = await phoneWorld();
+  const told = () => world.texts().filter((text) => text?.startsWith('We record this call')).length;
+  const sound = Uint8Array.from([0x4f, 0x67, 0x67, 0x53, 1, 2]);
+  const files = () => world.core.db.get('SELECT count(*) AS n FROM media').n;
+  await world.says('Hi');
+  await world.allows();
+
+  let call = await world.calls();
+  assert.equal(call.records, null);
+  await world.picksUp(call.callId);
+  await assert.rejects(world.api('POST', `/calls/${call.id}/record`), { code: 'recording_off' });
+  await world.hangsUp(call.callId);
+
+  await world.api('PATCH', '/settings/calls', { recording: { when: 'button' } });
+  call = await world.calls();
+  assert.equal(call.records, 'button');
+  await assert.rejects(world.core.calls.keepRecording(call.id, sound, 'audio/ogg'), /Nobody was on that call/);
+  await world.picksUp(call.callId);
+  assert.equal(told(), 0);
+  assert.equal((await world.api('POST', `/calls/${call.id}/record`)).records, 'button');
+  await world.api('POST', `/calls/${call.id}/record`); // stopped and started again
+  assert.equal(told(), 1);
+  await world.hangsUp(call.callId);
+  await assert.rejects(world.api('POST', `/calls/${call.id}/record`), /has ended/);
+
+  const before = files();
+  await assert.rejects(world.core.calls.keepRecording(call.id, Uint8Array.from([1, 2, 3, 4]), 'audio/ogg'), /not a recording/);
+  const { recording, records } = await world.core.calls.keepRecording(call.id, sound, 'audio/ogg');
+  assert.equal(records, null);
+  // The same recording again, because the browser did not hear that it had arrived.
+  assert.equal((await world.core.calls.keepRecording(call.id, sound, 'audio/ogg')).recording, recording);
+  assert.equal(files(), before + 1);
+  assert.equal(world.thread().find((m) => m.content.recording)?.content.recording, recording);
+
+  // Every call: while practising there is no WhatsApp recorder, so the app does it.
+  await world.api('PATCH', '/settings/calls', { recording: { when: 'always', keepDays: 30 } });
+  const { id } = await world.rings();
+  assert.equal((await world.api('POST', `/calls/${id}/answer`, { sdp: ANSWER.sdp })).records, 'auto');
+  await world.pass(29 * DAY);
+  await world.pass(2 * HOUR);
+  assert.ok(world.core.calls.row(call.id).recording);
+  await world.pass(DAY);
+  await world.pass(HOUR);
+  assert.equal(world.core.calls.row(call.id).recording, null);
+  assert.equal(files(), before);
+});
+
+test('the announcement for recorded calls is checked, and the old one is deleted', async () => {
+  const world = await phoneWorld();
+  const save = (announcement) => world.api('PATCH', '/settings/calls', { recording: { when: 'button', announcement } });
+  const clip = async (bytes) => (await world.core.media.upload(Uint8Array.from(bytes), { mime: 'audio/ogg', filename: 'a.ogg', purpose: 'voice' })).id;
+  const first = await clip([0x4f, 0x67, 0x67, 0x53, 1]);
+  assert.equal((await save(first)).recording.announcement, first);
+  const photo = await world.core.media.save(Uint8Array.from([0xff, 0xd8, 0xff, 1]), { mime: 'image/jpeg' });
+  await assert.rejects(save(photo), /Record your announcement again/);
+  const second = await clip([0x4f, 0x67, 0x67, 0x53, 2]);
+  await save(second);
+  assert.throws(() => world.core.media.row(first), /not found/);
+  await save('');
+  assert.throws(() => world.core.media.row(second), /not found/);
+  await assert.rejects(world.api('PATCH', '/settings/calls', { recording: { text: '' } }), /Write what customers get/);
+  await assert.rejects(world.api('PATCH', '/settings/calls', { recording: { when: 'sometimes' } }), /Choose when/);
+  await assert.rejects(world.api('PATCH', '/settings/calls', { recording: { keepDays: 0 } }), /how long/);
 });
 
 test('live: a missed call that is reported late does not ring', async () => {
