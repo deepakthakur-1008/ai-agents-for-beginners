@@ -1,0 +1,456 @@
+/** Automatic replies. At most one answer to each customer message, because every message costs money. */
+import { isOpenAt, nextOpening, HOUR, MINUTE } from '../lib/time.js';
+import { clip, fill, oneLine, parseJson } from '../lib/util.js';
+
+const STOP_WORDS = /^(stop|stop all|stop offers|stop promotions|unsubscribe|opt out|optout|no more offers)$/i;
+const START_WORDS = /^(start|start offers|subscribe|opt in|optin|unstop)$/i;
+const MENU_WORDS = /^\/?(hi+|hii+|hello+|hey+|hlo|menu|help|options|start again|good (morning|afternoon|evening)|namaste|namaskar|hola|salam|assalamu? alaikum|ol[aá]|bonjour)[\s!.]*$/i;
+const PERSON_WORDS = /\b(human|agent|real person|talk to (a |some)?(person|one|someone)|customer (care|service|support)|call me)\b/i;
+const TRACK_WORDS = /\b(track|where('s| is)? my (order|parcel|package)|order status|my orders?)\b/i;
+const SHOP_WORDS = /^(shop|buy|products?|catalog(ue)?|browse|price list|prices|show me products)[\s?.!]*$/i;
+const FLOW_LIFE = 3 * HOUR;
+
+export const MENU = { products: 'Browse products', orders: 'Track my order', person: 'Talk to a person' };
+
+const STATUS_TEXT = {
+  new: 'waiting for payment',
+  confirmed: 'confirmed, we are packing it',
+  packed: 'packed and ready to send',
+  shipped: 'on its way',
+  delivered: 'delivered',
+  cancelled: 'cancelled',
+};
+
+export function botService({ db, now, api, settings, contacts, conversations, messages, products, carts, orders, payments, publicUrl, log }) {
+  const store = () => settings.get('store');
+  const buttons = (text, list, extra = {}) => ({
+    type: 'buttons',
+    text: clip(text, 1024),
+    buttons: list.slice(0, 3).map(([id, title]) => ({ id, title: clip(title, 20) })),
+    ...extra,
+  });
+  const words = (contact) => {
+    const name = contacts.displayName(contact);
+    return { name: /^[+\d@]/.test(name) ? '' : name.split(/\s+/)[0], store: store().name };
+  };
+
+  // ---- Menu
+
+  function menuMessage(contact, note = '') {
+    const { text } = settings.get('automations').menu;
+    const body = [fill(text, words(contact)), note].filter(Boolean).join('\n\n');
+    const choices = [];
+    if (products.categories().length || products.list({ limit: 1 }).length) choices.push(['menu:products', MENU.products]);
+    choices.push(['menu:orders', MENU.orders]);
+    const extras = db
+      .all('SELECT id, menu_label FROM rules WHERE enabled = 1 AND menu_label IS NOT NULL ORDER BY created_at LIMIT 7')
+      .map((rule) => [`rule:${rule.id}`, rule.menu_label]);
+    choices.push(...extras, ['menu:person', MENU.person]);
+    if (choices.length <= 3) return buttons(body, choices);
+    return {
+      type: 'list',
+      text: clip(body, 1024),
+      button: 'See choices',
+      sections: [{ rows: choices.slice(0, 10).map(([id, title]) => ({ id, title: clip(title, 24) })) }],
+    };
+  }
+
+  function askPerson(conversation) {
+    db.run('UPDATE conversations SET needs_human = 1, bot_paused_until = ?, flow = NULL WHERE id = ?', now() + 12 * HOUR, conversation.id);
+    conversations.changed(conversation.id);
+    const { timezone } = store();
+    const hours = settings.get('hours');
+    return {
+      type: 'text',
+      text: isOpenAt(hours, now(), timezone)
+        ? 'Someone from our team will reply here soon.'
+        : `We are closed right now. Someone from our team will reply when we open at ${nextOpening(hours, now(), timezone)}.`,
+    };
+  }
+
+  // ---- Shopping
+
+  const canUseLinks = () => api().mode === 'demo' || publicUrl().startsWith('https://');
+  const price = (p) => (p.compareAt ? `${carts.money(p.price)} (was ${carts.money(p.compareAt)})` : carts.money(p.price));
+
+  /** One product: its photo with buttons. */
+  function productMessage(p) {
+    const text = [`*${p.name}*`, price(p), clip(p.description, 500)].filter(Boolean).join('\n');
+    const choices = p.stock === 0 ? [['menu:products', 'See other products']] : [[`buy:${p.sku}`, 'Buy now'], ['menu:products', 'See more']];
+    return buttons(p.stock === 0 ? `${text}\n\nSold out right now.` : text, [...choices, ['menu:person', 'Ask a question']], p.image && { header: { type: 'image', media: p.image } });
+  }
+
+  /** Several products: a row of cards to swipe through, or a plain list when photos cannot be used. */
+  function productsMessage(list, text) {
+    const shown = list.slice(0, 10);
+    if (shown.length === 1) return productMessage(shown[0]);
+    if (canUseLinks() && shown.every((p) => p.image)) {
+      return {
+        type: 'carousel',
+        text,
+        cards: shown.map((p) => ({
+          media: p.image,
+          text: `*${clip(p.name, 90)}*\n${price(p)}`,
+          buttons: [{ id: `buy:${p.sku}`, title: 'Buy now' }],
+        })),
+      };
+    }
+    return {
+      type: 'list',
+      text,
+      button: 'See products',
+      sections: [{ rows: shown.map((p) => ({ id: `buy:${p.sku}`, title: clip(p.name, 24), description: clip(price(p), 72) })) }],
+    };
+  }
+
+  function browse(category = null) {
+    const inStock = (list) => list.filter((p) => p.stock !== 0);
+    const link = `${publicUrl()}/shop`;
+    const categories = products.categories();
+    if (!category && categories.length > 1) {
+      return {
+        type: 'list',
+        text: 'What are you looking for?',
+        button: 'See categories',
+        sections: [
+          {
+            rows: [
+              ...categories.slice(0, 9).map((c) => ({ id: `cat:${c.name}`, title: clip(c.name, 24), description: `${c.count} ${c.count === 1 ? 'product' : 'products'}` })),
+              { id: 'cat:*', title: 'Everything' },
+            ],
+          },
+        ],
+      };
+    }
+    const all = inStock(products.list({ category: category && category !== '*' ? category : '' }));
+    if (!all.length) return buttons('There is nothing here right now. Please check again soon.', [['menu:person', MENU.person]]);
+    const more = all.length > 10 ? ` Showing 10 of ${all.length}. See them all at ${link}` : '';
+    return productsMessage(all, `${category && category !== '*' ? category : 'Our products'}. Tap “Buy now” to add one to your cart.${more}`);
+  }
+
+  function cartMessage(cart, lead) {
+    const quote = carts.view(cart);
+    if (!quote.lines.length) return buttons('Your cart is empty.', [['menu:products', MENU.products], ['menu:person', MENU.person]]);
+    const notes = quote.problems.length ? `\n\n${quote.problems.join('\n')}` : '';
+    return buttons(`${lead}\n\n${carts.summary(quote)}${notes}`, [['cart:checkout', 'Checkout'], ['cart:more', 'Keep shopping'], ['cart:clear', 'Empty cart']]);
+  }
+
+  function addToCart(contact, sku, option) {
+    const found = products.bySku(sku);
+    if (!found || !found.active) return buttons('Sorry, that is no longer for sale.', [['menu:products', MENU.products]]);
+    const product = products.view(found);
+    if (product.stock === 0) return buttons(`Sorry, ${product.name} is sold out.`, [['menu:products', 'See other products']]);
+    if (product.options && !product.options.values.includes(option)) {
+      return {
+        type: 'list',
+        text: `Which ${product.options.name.toLowerCase()} would you like for ${product.name}?`,
+        button: clip(`Choose ${product.options.name}`, 20),
+        sections: [{ rows: product.options.values.map((value) => ({ id: `opt:${sku}|${value}`, title: value })) }],
+      };
+    }
+    const open = carts.openFor(contact.id);
+    const items = open ? parseJson(open.items, []) : [];
+    const same = items.find((i) => (i.sku === sku || i.productId === product.id) && (i.option ?? null) === (option ?? null));
+    if (same) same.quantity += 1;
+    else items.push({ sku, option: option ?? null, quantity: 1 });
+    const cart = carts.save({ code: open?.code, items, coupon: open?.coupon, contactId: contact.id, source: open?.source ?? 'chat' });
+    return cartMessage(cart, `Added ${product.name}${option ? ` (${option})` : ''}. Your cart:`);
+  }
+
+  // ---- Checkout inside the chat: address, then payment, then done
+
+  function askAddress(contact) {
+    const place = store().country;
+    const text = 'Where should we deliver?';
+    if (place === 'IN' && contact.wa_id?.startsWith('91')) {
+      return { type: 'address_request', country: 'IN', text: `${text} Tap below to fill in your address.`, values: { name: words(contact).name, phone_number: contact.wa_id } };
+    }
+    return { type: 'text', text: `${text} Please send your name and full address in one message, including the postcode.` };
+  }
+
+  function checkout(contact, conversation, cart) {
+    if (!cart) return browse();
+    const quote = carts.view(cart);
+    if (!quote.lines.length || quote.problems.length) return cartMessage(cart, 'Please check your cart:');
+    conversations.setFlow(conversation.id, { step: 'address', cartId: cart.id });
+    if (contact.address) {
+      return buttons(`Deliver to this address?\n\n${clip(contact.address, 600)}`, [['address:same', 'Yes, send it here'], ['address:new', 'Use another']]);
+    }
+    return askAddress(contact);
+  }
+
+  function askPayment(conversation, flow, address) {
+    const quote = carts.view(carts.row(flow.cartId));
+    const methods = payments.methods();
+    conversations.setFlow(conversation.id, { ...flow, step: 'payment', address });
+    const text = `${carts.summary(quote)}\n\nDeliver to:\n${clip(address.text, 300)}\n\nChoose how to pay, and we will place your order. To change the address, type the new one.`;
+    if (methods.length <= 3) return buttons(text, methods.map((m) => [`pay:${m.id}`, m.label]));
+    return {
+      type: 'list',
+      text: clip(text, 1024),
+      button: 'Choose payment',
+      sections: [{ rows: methods.map((m) => ({ id: `pay:${m.id}`, title: clip(m.label, 24), description: clip(m.hint, 72) })) }],
+    };
+  }
+
+  async function placeOrder(contact, conversation, flow, method) {
+    const cart = carts.row(flow.cartId);
+    conversations.setFlow(conversation.id, null);
+    if (!cart || cart.status !== 'open') return buttons('That cart was already used.', [['menu:orders', MENU.orders], ['menu:products', MENU.products]]);
+    try {
+      const order = await orders.create({
+        contactId: contact.id,
+        items: parseJson(cart.items, []),
+        coupon: cart.coupon,
+        address: flow.address,
+        paymentMethod: method,
+        source: cart.source === 'web' ? 'website and chat' : 'chat',
+        cartId: cart.id,
+      });
+      const sent = await orders.notify(order, 'placed');
+      return sent ? null : { type: 'cta', text: `Thank you. Your order ${orders.label(order)} is placed.`, label: 'View order', url: orders.pageUrl(order) };
+    } catch (error) {
+      if (!error.code) throw error;
+      return cartMessage(cart, error.message);
+    }
+  }
+
+  function continueCheckout(contact, conversation, message, id) {
+    const flow = conversations.flow(conversation.id);
+    if (!flow || flow.at < now() - FLOW_LIFE) return undefined;
+    const typed = message.type === 'text' ? message.content.text.trim() : '';
+    if (MENU_WORDS.test(typed) || PERSON_WORDS.test(typed)) {
+      conversations.setFlow(conversation.id, null);
+      return undefined;
+    }
+    // A question in the middle of checkout is not an address.
+    if (typed.includes('?')) return undefined;
+    if (typed && flow.step === 'payment' && typed.length >= 12) return askPayment(conversation, flow, { text: typed });
+    if (flow.step === 'address') {
+      if (id === 'address:same') return askPayment(conversation, flow, { text: contact.address });
+      if (id === 'address:new') return askAddress(contact);
+      if (message.type === 'address_reply') {
+        const v = message.content.values;
+        return askPayment(conversation, flow, {
+          text: message.content.text,
+          name: v.name,
+          phone: v.phone_number,
+          line: [v.house_number, v.building_name, v.address, v.landmark_area].filter(Boolean).join(', '),
+          city: v.city,
+          region: v.state,
+          postal: v.in_pin_code,
+        });
+      }
+      if (message.type === 'location') {
+        const { latitude, longitude, name, address } = message.content;
+        const text = [name, address].filter(Boolean).join(', ') || `Map location ${latitude}, ${longitude}`;
+        return askPayment(conversation, flow, { text, location: { latitude, longitude } });
+      }
+      if (typed && typed.length < 12) {
+        return { type: 'text', text: 'That looks too short for an address. Please send the house, street, city and postcode in one message.' };
+      }
+      if (typed) return askPayment(conversation, flow, { text: typed });
+    }
+    if (flow.step === 'payment' && id?.startsWith('pay:')) return placeOrder(contact, conversation, flow, id.slice(4));
+    return undefined;
+  }
+
+  function trackOrders(contact) {
+    const list = orders.latestFor(contact.id, 3);
+    if (!list.length) return buttons('We could not find an order for this number yet.', [['menu:products', MENU.products], ['menu:person', MENU.person]]);
+    const lines = list.map((o) => {
+      const courier = o.status === 'shipped' ? orders.deliveryText(o) : '';
+      return `*${orders.label(o)}* is ${STATUS_TEXT[o.status]}${courier ? ` with ${courier}` : ''}.`;
+    });
+    return { type: 'cta', text: lines.join('\n'), label: list[0].status === 'new' ? 'Pay now' : 'View latest order', url: orders.pageUrl(list[0]) };
+  }
+
+  function rate(contact, conversation, orderId, stars) {
+    const order = orders.latestFor(contact.id, 20).find((o) => (orderId ? o.id === orderId : o.status === 'delivered' && !o.rating));
+    if (!order) return undefined;
+    orders.rate(order.id, stars);
+    if (stars >= 4) return { type: 'text', text: 'Thank you, we are so glad you liked it.' };
+    db.run('UPDATE conversations SET needs_human = 1 WHERE id = ?', conversation.id);
+    conversations.changed(conversation.id);
+    return { type: 'text', text: stars === 3 ? 'Thank you. What could we do better?' : 'We are sorry to hear that. Please tell us what went wrong, and someone will help you.' };
+  }
+
+  // ---- Taps on buttons and menus we sent
+
+  function tapped(contact, conversation, id) {
+    const [kind, ...rest] = id.split(':');
+    const value = rest.join(':');
+    switch (kind) {
+      case 'menu':
+        if (value === 'products') return browse();
+        if (value === 'orders') return trackOrders(contact);
+        if (value === 'person') return askPerson(conversation);
+        return menuMessage(contact);
+      case 'cat':
+        return browse(value);
+      case 'buy':
+        return addToCart(contact, value);
+      case 'opt': {
+        const at = value.lastIndexOf('|');
+        return addToCart(contact, value.slice(0, at), value.slice(at + 1));
+      }
+      case 'cart': {
+        const cart = carts.openFor(contact.id);
+        if (value === 'checkout') return checkout(contact, conversation, cart);
+        if (value === 'more') return browse();
+        if (value === 'clear') {
+          if (cart) carts.close(cart.id, 'emptied');
+          return buttons('Your cart is empty now.', [['menu:products', MENU.products], ['menu:person', MENU.person]]);
+        }
+        return undefined;
+      }
+      case 'rate': {
+        const [orderId, stars] = value.split(':');
+        return rate(contact, conversation, orderId, Number(stars));
+      }
+      case 'rule': {
+        const rule = db.get('SELECT * FROM rules WHERE id = ? AND enabled = 1', value);
+        return rule && ruleReply(contact, rule);
+      }
+      default:
+        return undefined;
+    }
+  }
+
+  /** Buttons on templates send back their label, not an ID. */
+  function tappedTemplate(contact, conversation, title) {
+    const stars = { Great: 5, Okay: 3, 'Not good': 1 }[title];
+    if (stars) return rate(contact, conversation, null, stars);
+    if (title === 'Continue') {
+      db.run('UPDATE conversations SET needs_human = 1 WHERE id = ?', conversation.id);
+      return null;
+    }
+    return undefined;
+  }
+
+  // ---- Keyword replies
+
+  const plain = (text) => ` ${text.toLowerCase().replace(/[^\p{L}\p{N}\p{M}]+/gu, ' ').trim()} `;
+
+  function ruleReply(contact, rule) {
+    db.run('UPDATE rules SET used = used + 1 WHERE id = ?', rule.id);
+    return { type: 'text', text: clip(fill(rule.reply, words(contact)), 4096) };
+  }
+
+  function matchRule(contact, text) {
+    const spoken = plain(text);
+    for (const rule of db.all('SELECT * FROM rules WHERE enabled = 1 ORDER BY created_at')) {
+      if (parseJson(rule.keywords, []).some((word) => plain(word).trim() && spoken.includes(plain(word)))) return ruleReply(contact, rule);
+    }
+    return undefined;
+  }
+
+  function away(conversation) {
+    const automation = settings.get('automations').away;
+    const hours = settings.get('hours');
+    const { timezone } = store();
+    if (!automation.enabled || isOpenAt(hours, now(), timezone)) return undefined;
+    if (conversation.away_sent_at > now() - 6 * HOUR) return undefined;
+    db.run('UPDATE conversations SET away_sent_at = ? WHERE id = ?', now(), conversation.id);
+    return fill(automation.text, { opens: nextOpening(hours, now(), timezone), store: store().name });
+  }
+
+  /**
+   * Chooses the answer. Returns a message, null when the bot handled it without a message,
+   * or undefined when a person should answer.
+   */
+  async function decide({ contact, conversation, message, first }) {
+    const { content } = message;
+    const id = message.type === 'reply' ? content.id : null;
+    const text = message.type === 'text' ? content.text.trim() : message.type === 'reply' ? content.title.trim() : '';
+
+    if (STOP_WORDS.test(text)) {
+      contacts.setMarketing(contact.id, false);
+      return { type: 'text', text: 'Done. We will not send you any more offers. You will still get updates about your orders. Send START if you change your mind.' };
+    }
+    if (START_WORDS.test(text)) {
+      contacts.setMarketing(contact.id, true, 'asked on WhatsApp');
+      return { type: 'text', text: 'Thank you. We will send you our offers now and then. Send STOP at any time to end them.' };
+    }
+
+    // Suggested questions and slash commands in WhatsApp arrive as plain text.
+    const command = text.toLowerCase().replace(/^\//, '');
+    const choice = Object.keys(MENU).find((key) => key === command.replace('shop', 'products') || MENU[key].toLowerCase() === command);
+
+    const step = choice ? undefined : await continueCheckout(contact, conversation, message, id);
+    if (step !== undefined) return step;
+
+    if (choice && message.type === 'text') return tapped(contact, conversation, `menu:${choice}`);
+    if (id) {
+      const answer = tapped(contact, conversation, id) ?? tappedTemplate(contact, conversation, text);
+      if (answer !== undefined) return answer;
+    }
+
+    if (message.type === 'order') {
+      const cart = carts.save({ items: content.items, contactId: contact.id, source: 'catalog' });
+      return cartMessage(cart, 'Thank you. Here is your cart:');
+    }
+
+    const code = text.match(/#C-([A-Z2-9]{6})\b/i)?.[1];
+    const shared = code && carts.byCode(code);
+    if (shared?.status === 'open' && (!shared.contact_id || shared.contact_id === contact.id)) {
+      const cart = carts.save({ code: shared.code, items: parseJson(shared.items, []), coupon: shared.coupon, contactId: contact.id, source: 'web' });
+      return cartMessage(cart, 'Thank you. Here is your cart from our website:');
+    }
+
+    const slug = text.match(/\/shop\/p\/([\p{L}\p{N}-]+)/u)?.[1];
+    const asked = slug ? products.bySlug(slug) : content.about ? products.bySku(content.about) : null;
+    if (asked && conversation.bot_paused_until <= now()) return productMessage(products.view(asked));
+
+    // From here on the replies are general, so they stay out of the way once a person has joined the chat.
+    if (conversation.bot_paused_until > now()) return undefined;
+    const { menu } = settings.get('automations');
+    const closed = first || MENU_WORDS.test(text) ? away(conversation) : undefined;
+    if (menu.enabled && MENU_WORDS.test(text)) return menuMessage(contact, closed);
+    if (text && message.type === 'text') {
+      const answer = matchRule(contact, text);
+      if (answer) return answer;
+      if (PERSON_WORDS.test(text)) return askPerson(conversation);
+      if (TRACK_WORDS.test(text)) return trackOrders(contact);
+      if (SHOP_WORDS.test(text)) return browse();
+      if (/^\S.{2,40}$/.test(text) && text.split(/\s+/).length <= 4) {
+        const found = products.list({ q: text.replace(/[?!.]+$/, '') }).filter((p) => p.name.toLowerCase().includes(text.toLowerCase().replace(/[?!.]+$/, '')));
+        if (found.length) return productsMessage(found, 'Here is what we found.');
+      }
+    }
+    if (first && menu.enabled) return menuMessage(contact, closed);
+    const note = closed ?? away(conversation);
+    return note ? { type: 'text', text: note } : undefined;
+  }
+
+  return {
+    menuMessage,
+    productMessage,
+    productsMessage,
+    browse,
+
+    async handle({ contact, message, first }) {
+      const conversation = conversations.row(message.conversationId);
+      // Two robots talking to each other would never stop.
+      const recent = db.get("SELECT count(*) AS n FROM messages WHERE conversation_id = ? AND sent_by = 'bot' AND created_at > ?", conversation.id, now() - 5 * MINUTE).n;
+      if (contact.blocked) return;
+      let answer;
+      try {
+        if (recent <= 25) answer = await decide({ contact: contacts.row(contact.id), conversation, message, first });
+      } catch (error) {
+        log.error(error);
+      }
+      if (answer === undefined) {
+        db.run('UPDATE conversations SET needs_human = 1 WHERE id = ?', conversation.id);
+        conversations.changed(conversation.id);
+        return;
+      }
+      if (answer) await messages.send(contact.id, answer, { by: 'bot' });
+    },
+
+    rules: {
+      list: () => db.all('SELECT * FROM rules ORDER BY created_at').map((r) => ({ id: r.id, keywords: parseJson(r.keywords, []), reply: r.reply, menuLabel: r.menu_label ?? '', enabled: Boolean(r.enabled), used: r.used })),
+    },
+    cleanKeywords: (input) => [...new Set((Array.isArray(input) ? input : String(input ?? '').split(',')).map((k) => oneLine(k, 60).toLowerCase()).filter(Boolean))].slice(0, 30),
+  };
+}

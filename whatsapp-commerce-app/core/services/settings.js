@@ -1,0 +1,250 @@
+import { COUNTRIES, country } from '../lib/places.js';
+import { isCurrency } from '../lib/money.js';
+import { WEEKDAYS, isTimezone } from '../lib/time.js';
+import { clean, fail, oneLine, parseJson } from '../lib/util.js';
+
+const weekday = { open: '09:00', close: '18:00' };
+
+const DEFAULTS = {
+  store: {
+    ready: false,
+    name: 'My shop',
+    tagline: '',
+    about: '',
+    country: 'IN',
+    currency: 'INR',
+    timezone: 'Asia/Kolkata',
+    phone: '',
+    email: '',
+    address: '',
+    legalName: '',
+    grievanceOfficer: '',
+    returns: '',
+    color: '#b3122e',
+    shippingFee: 0,
+    freeShippingOver: null,
+    taxPercent: 0,
+    verifyPhone: false,
+  },
+  whatsapp: {
+    mode: 'demo',
+    phoneNumberId: '',
+    wabaId: '',
+    appId: '',
+    accessToken: '',
+    appSecret: '',
+    pin: '',
+    verifyToken: '',
+    graphVersion: 'v27.0',
+    catalogId: '',
+    displayPhone: '',
+    verifiedName: '',
+    quality: '',
+    limit: '',
+    connectedAt: null,
+    webhookAt: null,
+  },
+  payments: {
+    cod: true,
+    upi: { enabled: false, vpa: '', name: '' },
+    razorpay: { enabled: false, keyId: '', keySecret: '', webhookSecret: '' },
+    stripe: { enabled: false, secretKey: '', webhookSecret: '' },
+  },
+  hours: {
+    enabled: false,
+    days: { mon: weekday, tue: weekday, wed: weekday, thu: weekday, fri: weekday, sat: weekday, sun: null },
+  },
+  automations: {
+    menu: { enabled: true, text: 'Hi {name}, welcome to {store}. What can we do for you?' },
+    away: { enabled: true, text: 'Thanks for your message. We are closed right now and will reply when we open at {opens}.' },
+    orders: {
+      enabled: true,
+      placed: true,
+      paid: true,
+      packed: false,
+      shipped: true,
+      delivered: true,
+      cancelled: true,
+    },
+    cart: { enabled: true, minutes: 60, coupon: '' },
+    review: { enabled: true, hours: 48 },
+  },
+  inbox: { readReceipts: true },
+  costs: { currency: '', marketing: null, utility: null, authentication: null, service: null },
+};
+
+const SECRETS = {
+  whatsapp: ['accessToken', 'appSecret', 'pin', 'verifyToken'],
+  payments: ['razorpay.keySecret', 'razorpay.webhookSecret', 'stripe.secretKey', 'stripe.webhookSecret'],
+};
+
+// List prices per message for customers in that country. Shown as estimates and editable in Settings.
+const RATES = {
+  IN: { currency: 'INR', marketing: 0.8631, utility: 0.115, authentication: 0.115, service: 0.115 },
+  US: { currency: 'USD', marketing: 0.025, utility: 0.0034, authentication: 0.0034, service: 0.0034 },
+};
+
+export const FREE_REPLIES = 1000;
+
+const isObject = (value) => value !== null && typeof value === 'object' && !Array.isArray(value);
+
+function merge(base, patch) {
+  const out = { ...base };
+  for (const [key, value] of Object.entries(patch ?? {})) {
+    if (!(key in base)) continue;
+    out[key] = isObject(base[key]) && isObject(value) ? merge(base[key], value) : value;
+  }
+  return out;
+}
+
+const read = (object, path) => path.split('.').reduce((at, key) => at?.[key], object);
+function write(object, path, value) {
+  const keys = path.split('.');
+  const last = keys.pop();
+  keys.reduce((at, key) => at[key], object)[last] = value;
+}
+
+export function settingsService({ db, secrets, emit }) {
+  const cache = new Map();
+
+  function get(section) {
+    if (!(section in DEFAULTS)) fail('Unknown setting.');
+    if (!cache.has(section)) {
+      const saved = parseJson(db.get('SELECT value FROM settings WHERE key = ?', section)?.value, {});
+      const value = merge(structuredClone(DEFAULTS[section]), saved);
+      for (const path of SECRETS[section] ?? []) {
+        const stored = read(value, path);
+        if (stored) write(value, path, secrets.open(stored));
+      }
+      cache.set(section, value);
+    }
+    return cache.get(section);
+  }
+
+  function save(section, patch) {
+    const next = merge(structuredClone(get(section)), patch);
+    const stored = structuredClone(next);
+    for (const path of SECRETS[section] ?? []) {
+      const value = read(stored, path);
+      if (value) write(stored, path, secrets.seal(value));
+    }
+    db.run(
+      'INSERT INTO settings (key, value) VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value',
+      section,
+      JSON.stringify(stored),
+    );
+    cache.set(section, next);
+    emit('settings.changed', { section });
+    return next;
+  }
+
+  /** What the browser may see: secrets become true or false. */
+  function visible(section) {
+    const value = structuredClone(get(section));
+    for (const path of SECRETS[section] ?? []) write(value, path, Boolean(read(value, path)));
+    return value;
+  }
+
+  const validators = {
+    store(input) {
+      const next = { ...input };
+      if ('name' in next) {
+        next.name = oneLine(next.name, 60);
+        if (!next.name) fail('Give your shop a name.');
+      }
+      for (const key of ['tagline', 'phone', 'email', 'legalName', 'grievanceOfficer']) {
+        if (key in next) next[key] = oneLine(next[key], 160);
+      }
+      for (const key of ['about', 'address', 'returns']) if (key in next) next[key] = clean(next[key], 1000);
+      if ('country' in next && !country(next.country)) fail('Choose a country from the list.');
+      if ('currency' in next && !isCurrency(next.currency)) fail('That currency is not recognised.');
+      if ('timezone' in next && !isTimezone(next.timezone)) fail('That time zone is not recognised.');
+      if ('color' in next && !/^#[0-9a-f]{6}$/i.test(next.color)) fail('Choose a colour.');
+      if ('shippingFee' in next) next.shippingFee = Math.max(0, Math.round(Number(next.shippingFee) || 0));
+      if ('freeShippingOver' in next) {
+        next.freeShippingOver = next.freeShippingOver ? Math.max(0, Math.round(Number(next.freeShippingOver))) : null;
+      }
+      if ('taxPercent' in next) {
+        next.taxPercent = Number(next.taxPercent) || 0;
+        if (next.taxPercent < 0 || next.taxPercent > 60) fail('Tax must be between 0 and 60 percent.');
+      }
+      return next;
+    },
+    hours(input) {
+      for (const day of WEEKDAYS) {
+        const value = input.days?.[day];
+        if (value && !(/^\d\d:\d\d$/.test(value.open) && /^\d\d:\d\d$/.test(value.close))) {
+          fail('Enter an opening and closing time for each open day.');
+        }
+      }
+      return input;
+    },
+    payments(input) {
+      const next = merge(structuredClone(get('payments')), dropUnchangedSecrets('payments', input));
+      if (next.upi.enabled && !/^[\w.-]{2,}@[a-z][\w.-]+$/i.test(next.upi.vpa)) fail('Enter your UPI ID, for example shop@okbank.');
+      if (next.razorpay.enabled && !(next.razorpay.keyId && next.razorpay.keySecret)) fail('Enter your Razorpay key ID and key secret.');
+      if (next.stripe.enabled && !next.stripe.secretKey) fail('Enter your Stripe secret key.');
+      if (!next.cod && !next.upi.enabled && !next.razorpay.enabled && !next.stripe.enabled) {
+        fail('Keep at least one way to pay switched on.');
+      }
+      return next;
+    },
+    automations(input) {
+      if (input.menu && 'text' in input.menu) input.menu.text = clean(input.menu.text, 900);
+      if (input.away && 'text' in input.away) input.away.text = clean(input.away.text, 900);
+      if (input.menu?.text === '' || input.away?.text === '') fail('Write a message, or switch this off.');
+      if (input.cart && 'minutes' in input.cart) input.cart.minutes = Math.min(1380, Math.max(15, Math.round(Number(input.cart.minutes) || 60)));
+      if (input.review && 'hours' in input.review) input.review.hours = Math.min(720, Math.max(1, Math.round(Number(input.review.hours) || 48)));
+      return input;
+    },
+    inbox: (input) => input,
+    costs(input) {
+      const next = {};
+      for (const key of ['marketing', 'utility', 'authentication', 'service']) {
+        if (key in input) {
+          const rate = input[key] === '' || input[key] === null ? null : Number(input[key]);
+          if (rate !== null && !(rate >= 0 && rate < 1000)) fail('Message prices must be zero or more.');
+          next[key] = rate;
+        }
+      }
+      if (input.currency) {
+        if (!isCurrency(input.currency)) fail('That currency is not recognised.');
+        next.currency = input.currency;
+      }
+      return next;
+    },
+  };
+
+  // The browser sends true for "a secret is saved, leave it alone".
+  function dropUnchangedSecrets(section, input) {
+    const next = structuredClone(input ?? {});
+    for (const path of SECRETS[section] ?? []) {
+      const keys = path.split('.');
+      const last = keys.pop();
+      const parent = keys.reduce((at, key) => at?.[key], next);
+      if (parent && typeof parent[last] === 'boolean') delete parent[last];
+      else if (parent && typeof parent[last] === 'string') parent[last] = parent[last].trim();
+    }
+    return next;
+  }
+
+  return {
+    get,
+    save,
+    visible,
+    /** Saves what a person typed in Settings, after checking it. */
+    update(section, input) {
+      const check = validators[section];
+      if (!check || !isObject(input)) fail('Unknown setting.');
+      save(section, check(structuredClone(input)));
+      return visible(section);
+    },
+    /** First-run choices based on the country. */
+    applyCountry(code) {
+      const place = country(code) ?? COUNTRIES[0];
+      save('store', { country: place.code, currency: place.currency, timezone: place.timezone });
+      save('costs', RATES[place.code] ?? { currency: '', marketing: null, utility: null, authentication: null, service: null });
+    },
+    forget: () => cache.clear(),
+  };
+}

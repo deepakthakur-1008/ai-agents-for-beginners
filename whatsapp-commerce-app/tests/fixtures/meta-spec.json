@@ -1,0 +1,2591 @@
+{
+ "$comment": "Part of Meta's WhatsApp Business API specification, https://github.com/facebook/openapi, file business-messaging-api_v23.0.yaml. MIT License, Copyright (c) Meta Platforms, Inc. and affiliates. Descriptions and examples were removed allOf parts were merged, and incoming messages were pointed at their own definitions, so it can be used as a JSON schema.",
+ "definitions": {
+  "Message": {
+   "oneOf": [
+    {
+     "$ref": "#/definitions/TextMessage"
+    },
+    {
+     "$ref": "#/definitions/AudioMessage"
+    },
+    {
+     "$ref": "#/definitions/DocumentMessage"
+    },
+    {
+     "$ref": "#/definitions/ImageMessage"
+    },
+    {
+     "$ref": "#/definitions/LocationMessage"
+    },
+    {
+     "$ref": "#/definitions/VideoMessage"
+    },
+    {
+     "$ref": "#/definitions/StickerMessage"
+    },
+    {
+     "$ref": "#/definitions/ReactionMessage"
+    },
+    {
+     "$ref": "#/definitions/InteractiveMessage"
+    },
+    {
+     "$ref": "#/definitions/TemplateMessage"
+    },
+    {
+     "$ref": "#/definitions/ContactsMessage"
+    }
+   ]
+  },
+  "TextMessage": {
+   "type": "object",
+   "properties": {
+    "messaging_product": {
+     "type": "string"
+    },
+    "recipient_type": {
+     "type": "string",
+     "enum": [
+      "individual",
+      "group"
+     ]
+    },
+    "to": {
+     "type": "string"
+    },
+    "type": {
+     "type": "string",
+     "enum": [
+      "text"
+     ]
+    },
+    "context": {
+     "$ref": "#/definitions/MessageContext"
+    },
+    "text": {
+     "type": "object",
+     "additionalProperties": false,
+     "properties": {
+      "body": {
+       "type": "string"
+      },
+      "preview_url": {
+       "type": "boolean"
+      }
+     }
+    }
+   },
+   "required": [
+    "messaging_product",
+    "recipient_type",
+    "to",
+    "type",
+    "text"
+   ]
+  },
+  "BaseMessageProperties": {
+   "type": "object",
+   "required": [
+    "messaging_product",
+    "recipient_type",
+    "to",
+    "type"
+   ],
+   "properties": {
+    "messaging_product": {
+     "type": "string"
+    },
+    "recipient_type": {
+     "type": "string",
+     "enum": [
+      "individual",
+      "group"
+     ]
+    },
+    "to": {
+     "type": "string"
+    },
+    "type": {
+     "type": "string"
+    },
+    "context": {
+     "$ref": "#/definitions/MessageContext"
+    }
+   }
+  },
+  "MessageContext": {
+   "type": "object",
+   "properties": {
+    "message_id": {
+     "type": "string"
+    }
+   }
+  },
+  "AudioMessage": {
+   "type": "object",
+   "properties": {
+    "messaging_product": {
+     "type": "string"
+    },
+    "recipient_type": {
+     "type": "string",
+     "enum": [
+      "individual",
+      "group"
+     ]
+    },
+    "to": {
+     "type": "string"
+    },
+    "type": {
+     "type": "string",
+     "enum": [
+      "audio"
+     ]
+    },
+    "context": {
+     "$ref": "#/definitions/MessageContext"
+    },
+    "audio": {
+     "$ref": "#/definitions/MediaObject"
+    }
+   },
+   "required": [
+    "messaging_product",
+    "recipient_type",
+    "to",
+    "type",
+    "audio"
+   ]
+  },
+  "MediaObject": {
+   "type": "object",
+   "oneOf": [
+    {
+     "required": [
+      "id"
+     ],
+     "properties": {
+      "id": {
+       "type": "string"
+      }
+     }
+    },
+    {
+     "required": [
+      "link"
+     ],
+     "properties": {
+      "link": {
+       "type": "string"
+      }
+     }
+    }
+   ]
+  },
+  "DocumentMessage": {
+   "type": "object",
+   "properties": {
+    "messaging_product": {
+     "type": "string"
+    },
+    "recipient_type": {
+     "type": "string",
+     "enum": [
+      "individual",
+      "group"
+     ]
+    },
+    "to": {
+     "type": "string"
+    },
+    "type": {
+     "type": "string",
+     "enum": [
+      "document"
+     ]
+    },
+    "context": {
+     "$ref": "#/definitions/MessageContext"
+    },
+    "document": {
+     "$ref": "#/definitions/MediaObject"
+    }
+   },
+   "required": [
+    "messaging_product",
+    "recipient_type",
+    "to",
+    "type",
+    "document"
+   ]
+  },
+  "ImageMessage": {
+   "type": "object",
+   "properties": {
+    "messaging_product": {
+     "type": "string"
+    },
+    "recipient_type": {
+     "type": "string",
+     "enum": [
+      "individual",
+      "group"
+     ]
+    },
+    "to": {
+     "type": "string"
+    },
+    "type": {
+     "type": "string",
+     "enum": [
+      "image"
+     ]
+    },
+    "context": {
+     "$ref": "#/definitions/MessageContext"
+    },
+    "image": {
+     "$ref": "#/definitions/MediaObject"
+    }
+   },
+   "required": [
+    "messaging_product",
+    "recipient_type",
+    "to",
+    "type",
+    "image"
+   ]
+  },
+  "LocationMessage": {
+   "type": "object",
+   "properties": {
+    "messaging_product": {
+     "type": "string"
+    },
+    "recipient_type": {
+     "type": "string",
+     "enum": [
+      "individual",
+      "group"
+     ]
+    },
+    "to": {
+     "type": "string"
+    },
+    "type": {
+     "type": "string",
+     "enum": [
+      "location"
+     ]
+    },
+    "context": {
+     "$ref": "#/definitions/MessageContext"
+    },
+    "location": {
+     "type": "object",
+     "additionalProperties": false,
+     "properties": {
+      "address": {
+       "type": "string"
+      },
+      "latitude": {
+       "type": "string"
+      },
+      "longitude": {
+       "type": "string"
+      },
+      "name": {
+       "type": "string"
+      }
+     }
+    }
+   },
+   "required": [
+    "messaging_product",
+    "recipient_type",
+    "to",
+    "type",
+    "location"
+   ]
+  },
+  "VideoMessage": {
+   "type": "object",
+   "properties": {
+    "messaging_product": {
+     "type": "string"
+    },
+    "recipient_type": {
+     "type": "string",
+     "enum": [
+      "individual",
+      "group"
+     ]
+    },
+    "to": {
+     "type": "string"
+    },
+    "type": {
+     "type": "string",
+     "enum": [
+      "video"
+     ]
+    },
+    "context": {
+     "$ref": "#/definitions/MessageContext"
+    },
+    "video": {
+     "$ref": "#/definitions/MediaObject"
+    }
+   },
+   "required": [
+    "messaging_product",
+    "recipient_type",
+    "to",
+    "type",
+    "video"
+   ]
+  },
+  "StickerMessage": {
+   "type": "object",
+   "properties": {
+    "messaging_product": {
+     "type": "string"
+    },
+    "recipient_type": {
+     "type": "string",
+     "enum": [
+      "individual",
+      "group"
+     ]
+    },
+    "to": {
+     "type": "string"
+    },
+    "type": {
+     "type": "string",
+     "enum": [
+      "sticker"
+     ]
+    },
+    "context": {
+     "$ref": "#/definitions/MessageContext"
+    },
+    "sticker": {
+     "type": "object",
+     "oneOf": [
+      {
+       "type": "object",
+       "properties": {
+        "id": {
+         "type": "string"
+        }
+       },
+       "additionalProperties": false,
+       "required": [
+        "id"
+       ]
+      },
+      {
+       "type": "object",
+       "properties": {
+        "link": {
+         "type": "string"
+        }
+       },
+       "additionalProperties": false,
+       "required": [
+        "link"
+       ]
+      }
+     ]
+    }
+   },
+   "required": [
+    "messaging_product",
+    "recipient_type",
+    "to",
+    "type",
+    "sticker"
+   ]
+  },
+  "ReactionMessage": {
+   "type": "object",
+   "properties": {
+    "messaging_product": {
+     "type": "string"
+    },
+    "recipient_type": {
+     "type": "string",
+     "enum": [
+      "individual",
+      "group"
+     ]
+    },
+    "to": {
+     "type": "string"
+    },
+    "type": {
+     "type": "string",
+     "enum": [
+      "reaction"
+     ]
+    },
+    "context": {
+     "$ref": "#/definitions/MessageContext"
+    },
+    "reaction": {
+     "type": "object",
+     "additionalProperties": false,
+     "properties": {
+      "emoji": {
+       "type": "string"
+      },
+      "message_id": {
+       "type": "string"
+      }
+     }
+    }
+   },
+   "required": [
+    "messaging_product",
+    "recipient_type",
+    "to",
+    "type",
+    "reaction"
+   ]
+  },
+  "InteractiveMessage": {
+   "type": "object",
+   "properties": {
+    "messaging_product": {
+     "type": "string"
+    },
+    "recipient_type": {
+     "type": "string",
+     "enum": [
+      "individual",
+      "group"
+     ]
+    },
+    "to": {
+     "type": "string"
+    },
+    "type": {
+     "type": "string",
+     "enum": [
+      "interactive"
+     ]
+    },
+    "context": {
+     "$ref": "#/definitions/MessageContext"
+    },
+    "interactive": {
+     "$ref": "#/definitions/InteractiveObject"
+    }
+   },
+   "required": [
+    "messaging_product",
+    "recipient_type",
+    "to",
+    "type",
+    "interactive"
+   ]
+  },
+  "InteractiveObject": {
+   "type": "object",
+   "required": [
+    "type",
+    "action"
+   ],
+   "properties": {
+    "type": {
+     "type": "string",
+     "enum": [
+      "button",
+      "call_permission_request",
+      "catalog_message",
+      "list",
+      "product",
+      "product_list",
+      "flow"
+     ]
+    },
+    "header": {
+     "$ref": "#/definitions/HeaderObject"
+    },
+    "body": {
+     "$ref": "#/definitions/BodyObject"
+    },
+    "footer": {
+     "$ref": "#/definitions/FooterObject"
+    },
+    "action": {
+     "$ref": "#/definitions/ActionObject"
+    }
+   }
+  },
+  "HeaderObject": {
+   "type": "object",
+   "required": [
+    "type"
+   ],
+   "properties": {
+    "type": {
+     "type": "string",
+     "enum": [
+      "text",
+      "video",
+      "image",
+      "document"
+     ]
+    },
+    "text": {
+     "type": "string",
+     "maxLength": 60
+    },
+    "sub_text": {
+     "type": "string",
+     "maxLength": 60
+    },
+    "document": {
+     "$ref": "#/definitions/MediaObject"
+    },
+    "image": {
+     "$ref": "#/definitions/MediaObject"
+    },
+    "video": {
+     "$ref": "#/definitions/MediaObject"
+    }
+   }
+  },
+  "BodyObject": {
+   "type": "object",
+   "required": [
+    "text"
+   ],
+   "properties": {
+    "text": {
+     "type": "string",
+     "maxLength": 1024
+    }
+   }
+  },
+  "FooterObject": {
+   "type": "object",
+   "required": [
+    "text"
+   ],
+   "properties": {
+    "text": {
+     "type": "string",
+     "maxLength": 60
+    }
+   }
+  },
+  "ActionObject": {
+   "type": "object",
+   "oneOf": [
+    {
+     "required": [
+      "button",
+      "sections"
+     ],
+     "properties": {
+      "button": {
+       "type": "string",
+       "maxLength": 20
+      },
+      "sections": {
+       "type": "array",
+       "minItems": 1,
+       "maxItems": 10,
+       "items": {
+        "$ref": "#/definitions/SectionObject"
+       }
+      }
+     }
+    },
+    {
+     "required": [
+      "buttons"
+     ],
+     "properties": {
+      "buttons": {
+       "type": "array",
+       "minItems": 1,
+       "maxItems": 3,
+       "items": {
+        "type": "object",
+        "required": [
+         "type",
+         "reply"
+        ],
+        "properties": {
+         "type": {
+          "type": "string",
+          "enum": [
+           "reply"
+          ]
+         },
+         "reply": {
+          "type": "object",
+          "required": [
+           "id",
+           "title"
+          ],
+          "properties": {
+           "id": {
+            "type": "string",
+            "maxLength": 256
+           },
+           "title": {
+            "type": "string",
+            "maxLength": 20
+           }
+          }
+         }
+        }
+       }
+      }
+     }
+    },
+    {
+     "required": [
+      "catalog_id"
+     ],
+     "properties": {
+      "catalog_id": {
+       "type": "string"
+      },
+      "product_retailer_id": {
+       "type": "string"
+      },
+      "sections": {
+       "type": "array",
+       "minItems": 1,
+       "maxItems": 10,
+       "items": {
+        "$ref": "#/definitions/SectionObject"
+       }
+      }
+     }
+    },
+    {
+     "required": [
+      "name",
+      "parameters"
+     ],
+     "properties": {
+      "name": {
+       "type": "string",
+       "enum": [
+        "catalog_message"
+       ]
+      },
+      "parameters": {
+       "type": "object",
+       "required": [
+        "thumbnail_product_retailer_id"
+       ],
+       "properties": {
+        "thumbnail_product_retailer_id": {
+         "type": "string"
+        }
+       }
+      }
+     }
+    },
+    {
+     "required": [
+      "name",
+      "parameters"
+     ],
+     "properties": {
+      "name": {
+       "type": "string",
+       "enum": [
+        "flow"
+       ]
+      },
+      "parameters": {
+       "type": "object",
+       "required": [
+        "flow_message_version",
+        "flow_cta"
+       ],
+       "oneOf": [
+        {
+         "required": [
+          "flow_id"
+         ]
+        },
+        {
+         "required": [
+          "flow_name"
+         ]
+        }
+       ],
+       "properties": {
+        "flow_message_version": {
+         "type": "string",
+         "enum": [
+          "3"
+         ]
+        },
+        "flow_id": {
+         "type": "string"
+        },
+        "flow_name": {
+         "type": "string"
+        },
+        "flow_cta": {
+         "type": "string",
+         "maxLength": 30
+        },
+        "mode": {
+         "type": "string",
+         "enum": [
+          "draft",
+          "published"
+         ]
+        },
+        "flow_token": {
+         "type": "string"
+        },
+        "flow_action": {
+         "type": "string",
+         "enum": [
+          "navigate",
+          "data_exchange"
+         ]
+        },
+        "flow_action_payload": {
+         "type": "object",
+         "properties": {
+          "screen": {
+           "type": "string"
+          },
+          "data": {
+           "type": "object"
+          }
+         }
+        }
+       }
+      }
+     }
+    },
+    {
+     "required": [
+      "name"
+     ],
+     "properties": {
+      "name": {
+       "type": "string",
+       "enum": [
+        "call_permission_request"
+       ]
+      }
+     }
+    }
+   ]
+  },
+  "SectionObject": {
+   "type": "object",
+   "properties": {
+    "title": {
+     "type": "string",
+     "maxLength": 24
+    },
+    "product_items": {
+     "type": "array",
+     "minItems": 1,
+     "maxItems": 30,
+     "items": {
+      "type": "object",
+      "required": [
+       "product_retailer_id"
+      ],
+      "properties": {
+       "product_retailer_id": {
+        "type": "string"
+       }
+      }
+     }
+    },
+    "rows": {
+     "type": "array",
+     "maxItems": 10,
+     "items": {
+      "type": "object",
+      "required": [
+       "id",
+       "title"
+      ],
+      "properties": {
+       "id": {
+        "type": "string",
+        "maxLength": 200
+       },
+       "title": {
+        "type": "string",
+        "maxLength": 24
+       },
+       "description": {
+        "type": "string",
+        "maxLength": 72
+       }
+      }
+     }
+    }
+   }
+  },
+  "TemplateMessage": {
+   "type": "object",
+   "properties": {
+    "messaging_product": {
+     "type": "string"
+    },
+    "recipient_type": {
+     "type": "string",
+     "enum": [
+      "individual",
+      "group"
+     ]
+    },
+    "to": {
+     "type": "string"
+    },
+    "type": {
+     "type": "string",
+     "enum": [
+      "template"
+     ]
+    },
+    "context": {
+     "$ref": "#/definitions/MessageContext"
+    },
+    "template": {
+     "$ref": "#/definitions/TemplateObject"
+    }
+   },
+   "required": [
+    "messaging_product",
+    "recipient_type",
+    "to",
+    "type",
+    "template"
+   ]
+  },
+  "TemplateObject": {
+   "type": "object",
+   "required": [
+    "name",
+    "language"
+   ],
+   "properties": {
+    "name": {
+     "type": "string"
+    },
+    "language": {
+     "$ref": "#/definitions/LanguageObject"
+    },
+    "components": {
+     "type": "array",
+     "items": {
+      "$ref": "#/definitions/TemplateComponent"
+     }
+    }
+   }
+  },
+  "LanguageObject": {
+   "type": "object",
+   "required": [
+    "policy",
+    "code"
+   ],
+   "properties": {
+    "policy": {
+     "type": "string",
+     "enum": [
+      "deterministic"
+     ]
+    },
+    "code": {
+     "type": "string"
+    }
+   }
+  },
+  "TemplateComponent": {
+   "type": "object",
+   "required": [
+    "type"
+   ],
+   "properties": {
+    "type": {
+     "type": "string",
+     "enum": [
+      "header",
+      "body",
+      "button"
+     ]
+    },
+    "sub_type": {
+     "type": "string",
+     "enum": [
+      "quick_reply",
+      "url",
+      "catalog"
+     ]
+    },
+    "parameters": {
+     "type": "array"
+    },
+    "index": {
+     "type": "string",
+     "pattern": "^[2-6, 11-14]$"
+    }
+   }
+  },
+  "ContactsMessage": {
+   "type": "object",
+   "properties": {
+    "messaging_product": {
+     "type": "string"
+    },
+    "recipient_type": {
+     "type": "string",
+     "enum": [
+      "individual",
+      "group"
+     ]
+    },
+    "to": {
+     "type": "string"
+    },
+    "type": {
+     "type": "string",
+     "enum": [
+      "contacts"
+     ]
+    },
+    "context": {
+     "$ref": "#/definitions/MessageContext"
+    },
+    "contacts": {
+     "type": "array",
+     "items": {
+      "$ref": "#/definitions/ContactObject"
+     },
+     "minItems": 1,
+     "maxItems": 5
+    }
+   },
+   "required": [
+    "messaging_product",
+    "recipient_type",
+    "to",
+    "type",
+    "contacts"
+   ]
+  },
+  "ContactObject": {
+   "type": "object",
+   "additionalProperties": false,
+   "properties": {
+    "addresses": {
+     "type": "array",
+     "items": {
+      "$ref": "#/definitions/AddressObject"
+     }
+    },
+    "birthday": {
+     "type": "string"
+    },
+    "emails": {
+     "type": "array",
+     "items": {
+      "$ref": "#/definitions/EmailObject"
+     }
+    },
+    "name": {
+     "$ref": "#/definitions/NameObject"
+    },
+    "org": {
+     "$ref": "#/definitions/OrganizationObject"
+    },
+    "phones": {
+     "type": "array",
+     "items": {
+      "$ref": "#/definitions/PhoneObject"
+     }
+    },
+    "urls": {
+     "type": "array",
+     "items": {
+      "$ref": "#/definitions/UrlObject"
+     }
+    }
+   }
+  },
+  "AddressObject": {
+   "type": "object",
+   "additionalProperties": false,
+   "properties": {
+    "city": {
+     "type": "string"
+    },
+    "country": {
+     "type": "string"
+    },
+    "country_code": {
+     "type": "string"
+    },
+    "state": {
+     "type": "string"
+    },
+    "street": {
+     "type": "string"
+    },
+    "type": {
+     "type": "string",
+     "enum": [
+      "HOME",
+      "WORK"
+     ]
+    },
+    "zip": {
+     "type": "string"
+    }
+   }
+  },
+  "EmailObject": {
+   "type": "object",
+   "additionalProperties": false,
+   "required": [
+    "email"
+   ],
+   "properties": {
+    "email": {
+     "type": "string"
+    },
+    "type": {
+     "type": "string",
+     "enum": [
+      "HOME",
+      "WORK"
+     ]
+    }
+   }
+  },
+  "NameObject": {
+   "type": "object",
+   "additionalProperties": false,
+   "properties": {
+    "first_name": {
+     "type": "string"
+    },
+    "formatted_name": {
+     "type": "string"
+    },
+    "last_name": {
+     "type": "string"
+    },
+    "middle_name": {
+     "type": "string"
+    },
+    "prefix": {
+     "type": "string"
+    },
+    "suffix": {
+     "type": "string"
+    }
+   }
+  },
+  "OrganizationObject": {
+   "type": "object",
+   "additionalProperties": false,
+   "properties": {
+    "company": {
+     "type": "string"
+    },
+    "department": {
+     "type": "string"
+    },
+    "title": {
+     "type": "string"
+    }
+   }
+  },
+  "PhoneObject": {
+   "type": "object",
+   "additionalProperties": false,
+   "required": [
+    "phone"
+   ],
+   "properties": {
+    "phone": {
+     "type": "string"
+    },
+    "type": {
+     "type": "string",
+     "enum": [
+      "HOME",
+      "WORK"
+     ]
+    },
+    "wa_id": {
+     "type": "string"
+    }
+   }
+  },
+  "UrlObject": {
+   "type": "object",
+   "additionalProperties": false,
+   "required": [
+    "url"
+   ],
+   "properties": {
+    "type": {
+     "type": "string",
+     "enum": [
+      "HOME",
+      "WORK"
+     ]
+    },
+    "url": {
+     "type": "string"
+    }
+   }
+  },
+  "MarkMessageRequestPayload": {
+   "type": "object",
+   "properties": {
+    "message_id": {
+     "type": "string"
+    },
+    "messaging_product": {
+     "type": "string"
+    },
+    "status": {
+     "type": "string"
+    }
+   },
+   "required": [
+    "message_id",
+    "messaging_product",
+    "status"
+   ]
+  },
+  "WebhookPayload": {
+   "type": "object",
+   "properties": {
+    "object": {
+     "type": "string"
+    },
+    "entry": {
+     "type": "array",
+     "items": {
+      "$ref": "#/definitions/Entry"
+     }
+    }
+   },
+   "required": [
+    "object",
+    "entry"
+   ]
+  },
+  "Entry": {
+   "type": "object",
+   "properties": {
+    "id": {
+     "type": "string"
+    },
+    "changes": {
+     "type": "array",
+     "items": {
+      "$ref": "#/definitions/Change"
+     }
+    }
+   },
+   "required": [
+    "id",
+    "changes"
+   ]
+  },
+  "Change": {
+   "type": "object",
+   "properties": {
+    "value": {
+     "oneOf": [
+      {
+       "$ref": "#/definitions/IncomingMessageValueGeneral"
+      },
+      {
+       "$ref": "#/definitions/IncomingMessageValueSystem"
+      },
+      {
+       "$ref": "#/definitions/StatusMessageValue"
+      },
+      {
+       "$ref": "#/definitions/GroupValue"
+      }
+     ]
+    },
+    "field": {
+     "type": "string",
+     "enum": [
+      "messages",
+      "group_lifecycle_update",
+      "group_settings_update",
+      "group_participant_update"
+     ]
+    }
+   },
+   "required": [
+    "value",
+    "field"
+   ]
+  },
+  "IncomingMessageValueGeneral": {
+   "type": "object",
+   "properties": {
+    "messaging_product": {
+     "type": "string"
+    },
+    "metadata": {
+     "$ref": "#/definitions/Metadata"
+    },
+    "contacts": {
+     "type": "array",
+     "items": {
+      "$ref": "#/definitions/ContactProfile"
+     }
+    },
+    "messages": {
+     "type": "array",
+     "items": {
+      "$ref": "#/definitions/IncomingMessage"
+     }
+    }
+   },
+   "required": [
+    "messaging_product",
+    "metadata",
+    "contacts",
+    "messages"
+   ]
+  },
+  "Metadata": {
+   "type": "object",
+   "properties": {
+    "display_phone_number": {
+     "type": "string"
+    },
+    "phone_number_id": {
+     "type": "string"
+    }
+   },
+   "required": [
+    "display_phone_number",
+    "phone_number_id"
+   ]
+  },
+  "ContactProfile": {
+   "type": "object",
+   "properties": {
+    "profile": {
+     "type": "object",
+     "properties": {
+      "name": {
+       "type": "string"
+      }
+     },
+     "required": [
+      "name"
+     ]
+    },
+    "wa_id": {
+     "type": "string"
+    }
+   },
+   "required": [
+    "profile"
+   ]
+  },
+  "IncomingMessage": {
+   "type": "object",
+   "oneOf": [
+    {
+     "$ref": "#/definitions/TextMessage_2"
+    },
+    {
+     "$ref": "#/definitions/ReactionMessage_1"
+    },
+    {
+     "$ref": "#/definitions/AudioMessage_1"
+    },
+    {
+     "$ref": "#/definitions/DocumentMessage_1"
+    },
+    {
+     "$ref": "#/definitions/ImageMessage_1"
+    },
+    {
+     "$ref": "#/definitions/StickerMessage_1"
+    },
+    {
+     "$ref": "#/definitions/VideoMessage_1"
+    },
+    {
+     "$ref": "#/definitions/LocationMessage_1"
+    },
+    {
+     "$ref": "#/definitions/ContactSharingMessage"
+    },
+    {
+     "$ref": "#/definitions/UnsupportedMessage"
+    },
+    {
+     "$ref": "#/definitions/ButtonMessage"
+    },
+    {
+     "$ref": "#/definitions/InteractiveMessageReply"
+    },
+    {
+     "$ref": "#/definitions/OrderMessage"
+    }
+   ]
+  },
+  "TextMessage_2": {
+   "type": "object",
+   "properties": {
+    "from": {
+     "type": "string"
+    },
+    "id": {
+     "type": "string"
+    },
+    "timestamp": {
+     "type": "string"
+    },
+    "type": {
+     "type": "string",
+     "enum": [
+      "text"
+     ]
+    },
+    "text": {
+     "type": "object",
+     "properties": {
+      "body": {
+       "type": "string"
+      }
+     },
+     "required": [
+      "body"
+     ]
+    },
+    "context": {
+     "$ref": "#/definitions/ContextObject"
+    },
+    "referral": {
+     "$ref": "#/definitions/ReferralObject"
+    }
+   },
+   "required": [
+    "from",
+    "id",
+    "timestamp",
+    "type",
+    "text"
+   ]
+  },
+  "BaseMessageProperties_1": {
+   "type": "object",
+   "properties": {
+    "from": {
+     "type": "string"
+    },
+    "id": {
+     "type": "string"
+    },
+    "timestamp": {
+     "type": "string"
+    }
+   },
+   "required": [
+    "from",
+    "id",
+    "timestamp"
+   ]
+  },
+  "ContextObject": {
+   "type": "object",
+   "properties": {
+    "from": {
+     "type": "string"
+    },
+    "id": {
+     "type": "string"
+    },
+    "referred_product": {
+     "type": "object",
+     "properties": {
+      "catalog_id": {
+       "type": "string"
+      },
+      "product_retailer_id": {
+       "type": "string"
+      }
+     },
+     "required": [
+      "catalog_id",
+      "product_retailer_id"
+     ]
+    }
+   },
+   "required": [
+    "from",
+    "id",
+    "referred_product"
+   ]
+  },
+  "ReferralObject": {
+   "type": "object",
+   "properties": {
+    "source_url": {
+     "type": "string"
+    },
+    "source_id": {
+     "type": "string"
+    },
+    "source_type": {
+     "type": "string",
+     "enum": [
+      "ad",
+      "post"
+     ]
+    },
+    "body": {
+     "type": "string"
+    },
+    "headline": {
+     "type": "string"
+    },
+    "media_type": {
+     "type": "string",
+     "enum": [
+      "image",
+      "video"
+     ]
+    },
+    "image_url": {
+     "type": "string"
+    },
+    "video_url": {
+     "type": "string"
+    },
+    "thumbnail_url": {
+     "type": "string"
+    },
+    "ctwa_clid": {
+     "type": "string"
+    },
+    "welcome_message": {
+     "type": "object",
+     "properties": {
+      "text": {
+       "type": "string"
+      }
+     },
+     "required": [
+      "text"
+     ]
+    }
+   },
+   "required": [
+    "source_url",
+    "source_id",
+    "source_type",
+    "body",
+    "headline",
+    "media_type",
+    "ctwa_clid"
+   ]
+  },
+  "ReactionMessage_1": {
+   "type": "object",
+   "properties": {
+    "from": {
+     "type": "string"
+    },
+    "id": {
+     "type": "string"
+    },
+    "timestamp": {
+     "type": "string"
+    },
+    "type": {
+     "type": "string",
+     "enum": [
+      "reaction"
+     ]
+    },
+    "reaction": {
+     "type": "object",
+     "properties": {
+      "message_id": {
+       "type": "string"
+      },
+      "emoji": {
+       "type": "string"
+      }
+     },
+     "required": [
+      "message_id",
+      "emoji"
+     ]
+    }
+   },
+   "required": [
+    "from",
+    "id",
+    "timestamp",
+    "type",
+    "reaction"
+   ]
+  },
+  "AudioMessage_1": {
+   "type": "object",
+   "properties": {
+    "from": {
+     "type": "string"
+    },
+    "id": {
+     "type": "string"
+    },
+    "timestamp": {
+     "type": "string"
+    },
+    "type": {
+     "type": "string",
+     "enum": [
+      "audio"
+     ]
+    },
+    "audio": {
+     "type": "object",
+     "properties": {
+      "mime_type": {
+       "type": "string"
+      },
+      "sha256": {
+       "type": "string"
+      },
+      "id": {
+       "type": "string"
+      },
+      "voice": {
+       "type": "boolean"
+      }
+     },
+     "required": [
+      "mime_type",
+      "sha256",
+      "id",
+      "voice"
+     ]
+    }
+   },
+   "required": [
+    "from",
+    "id",
+    "timestamp",
+    "type",
+    "audio"
+   ]
+  },
+  "MediaMessageProperties": {
+   "type": "object",
+   "properties": {
+    "mime_type": {
+     "type": "string"
+    },
+    "sha256": {
+     "type": "string"
+    },
+    "id": {
+     "type": "string"
+    }
+   },
+   "required": [
+    "mime_type",
+    "sha256",
+    "id"
+   ]
+  },
+  "DocumentMessage_1": {
+   "type": "object",
+   "properties": {
+    "from": {
+     "type": "string"
+    },
+    "id": {
+     "type": "string"
+    },
+    "timestamp": {
+     "type": "string"
+    },
+    "type": {
+     "type": "string",
+     "enum": [
+      "document"
+     ]
+    },
+    "document": {
+     "type": "object",
+     "properties": {
+      "mime_type": {
+       "type": "string"
+      },
+      "sha256": {
+       "type": "string"
+      },
+      "id": {
+       "type": "string"
+      },
+      "filename": {
+       "type": "string"
+      }
+     },
+     "required": [
+      "mime_type",
+      "sha256",
+      "id",
+      "filename"
+     ]
+    }
+   },
+   "required": [
+    "from",
+    "id",
+    "timestamp",
+    "type",
+    "document"
+   ]
+  },
+  "ImageMessage_1": {
+   "type": "object",
+   "properties": {
+    "from": {
+     "type": "string"
+    },
+    "id": {
+     "type": "string"
+    },
+    "timestamp": {
+     "type": "string"
+    },
+    "type": {
+     "type": "string",
+     "enum": [
+      "image"
+     ]
+    },
+    "image": {
+     "type": "object",
+     "properties": {
+      "mime_type": {
+       "type": "string"
+      },
+      "sha256": {
+       "type": "string"
+      },
+      "id": {
+       "type": "string"
+      },
+      "caption": {
+       "type": "string"
+      }
+     },
+     "required": [
+      "mime_type",
+      "sha256",
+      "id"
+     ]
+    }
+   },
+   "required": [
+    "from",
+    "id",
+    "timestamp",
+    "type",
+    "image"
+   ]
+  },
+  "StickerMessage_1": {
+   "type": "object",
+   "properties": {
+    "from": {
+     "type": "string"
+    },
+    "id": {
+     "type": "string"
+    },
+    "timestamp": {
+     "type": "string"
+    },
+    "type": {
+     "type": "string",
+     "enum": [
+      "sticker"
+     ]
+    },
+    "sticker": {
+     "type": "object",
+     "properties": {
+      "mime_type": {
+       "type": "string"
+      },
+      "sha256": {
+       "type": "string"
+      },
+      "id": {
+       "type": "string"
+      },
+      "animated": {
+       "type": "boolean"
+      }
+     },
+     "required": [
+      "mime_type",
+      "sha256",
+      "id",
+      "animated"
+     ]
+    }
+   },
+   "required": [
+    "from",
+    "id",
+    "timestamp",
+    "type",
+    "sticker"
+   ]
+  },
+  "VideoMessage_1": {
+   "type": "object",
+   "properties": {
+    "from": {
+     "type": "string"
+    },
+    "id": {
+     "type": "string"
+    },
+    "timestamp": {
+     "type": "string"
+    },
+    "type": {
+     "type": "string",
+     "enum": [
+      "video"
+     ]
+    },
+    "video": {
+     "type": "object",
+     "properties": {
+      "mime_type": {
+       "type": "string"
+      },
+      "sha256": {
+       "type": "string"
+      },
+      "id": {
+       "type": "string"
+      },
+      "caption": {
+       "type": "string"
+      }
+     },
+     "required": [
+      "mime_type",
+      "sha256",
+      "id"
+     ]
+    }
+   },
+   "required": [
+    "from",
+    "id",
+    "timestamp",
+    "type",
+    "video"
+   ]
+  },
+  "LocationMessage_1": {
+   "type": "object",
+   "properties": {
+    "from": {
+     "type": "string"
+    },
+    "id": {
+     "type": "string"
+    },
+    "timestamp": {
+     "type": "string"
+    },
+    "type": {
+     "type": "string",
+     "enum": [
+      "location"
+     ]
+    },
+    "location": {
+     "type": "object",
+     "properties": {
+      "address": {
+       "type": "string"
+      },
+      "latitude": {
+       "type": "number"
+      },
+      "longitude": {
+       "type": "number"
+      },
+      "name": {
+       "type": "string"
+      },
+      "url": {
+       "type": "string"
+      }
+     },
+     "required": [
+      "address",
+      "latitude",
+      "longitude",
+      "name"
+     ]
+    }
+   },
+   "required": [
+    "from",
+    "id",
+    "timestamp",
+    "type",
+    "location"
+   ]
+  },
+  "ContactSharingMessage": {
+   "type": "object",
+   "properties": {
+    "from": {
+     "type": "string"
+    },
+    "id": {
+     "type": "string"
+    },
+    "timestamp": {
+     "type": "string"
+    },
+    "type": {
+     "type": "string",
+     "enum": [
+      "contacts"
+     ]
+    },
+    "contacts": {
+     "type": "array",
+     "items": {
+      "$ref": "#/definitions/ContactObject_1"
+     }
+    }
+   },
+   "required": [
+    "from",
+    "id",
+    "timestamp",
+    "type",
+    "contacts"
+   ]
+  },
+  "ContactObject_1": {
+   "type": "object",
+   "properties": {
+    "addresses": {
+     "type": "array",
+     "items": {
+      "type": "object",
+      "properties": {
+       "city": {
+        "type": "string"
+       },
+       "country": {
+        "type": "string"
+       },
+       "country_code": {
+        "type": "string"
+       },
+       "state": {
+        "type": "string"
+       },
+       "street": {
+        "type": "string"
+       },
+       "type": {
+        "type": "string"
+       },
+       "zip": {
+        "type": "string"
+       }
+      }
+     }
+    },
+    "birthday": {
+     "type": "string"
+    },
+    "emails": {
+     "type": "array",
+     "items": {
+      "type": "object",
+      "properties": {
+       "email": {
+        "type": "string"
+       },
+       "type": {
+        "type": "string"
+       }
+      }
+     }
+    },
+    "name": {
+     "type": "object",
+     "properties": {
+      "formatted_name": {
+       "type": "string"
+      },
+      "first_name": {
+       "type": "string"
+      },
+      "last_name": {
+       "type": "string"
+      },
+      "middle_name": {
+       "type": "string"
+      },
+      "suffix": {
+       "type": "string"
+      },
+      "prefix": {
+       "type": "string"
+      }
+     },
+     "required": [
+      "formatted_name"
+     ]
+    },
+    "org": {
+     "type": "object",
+     "properties": {
+      "company": {
+       "type": "string"
+      },
+      "department": {
+       "type": "string"
+      },
+      "title": {
+       "type": "string"
+      }
+     }
+    },
+    "phones": {
+     "type": "array",
+     "items": {
+      "type": "object",
+      "properties": {
+       "phone": {
+        "type": "string"
+       },
+       "wa_id": {
+        "type": "string"
+       },
+       "type": {
+        "type": "string"
+       }
+      }
+     }
+    },
+    "urls": {
+     "type": "array",
+     "items": {
+      "type": "object",
+      "properties": {
+       "url": {
+        "type": "string"
+       },
+       "type": {
+        "type": "string"
+       }
+      }
+     }
+    }
+   }
+  },
+  "UnsupportedMessage": {
+   "type": "object",
+   "properties": {
+    "from": {
+     "type": "string"
+    },
+    "id": {
+     "type": "string"
+    },
+    "timestamp": {
+     "type": "string"
+    },
+    "type": {
+     "type": "string",
+     "enum": [
+      "unsupported",
+      "unknown"
+     ]
+    },
+    "errors": {
+     "type": "array",
+     "items": {
+      "$ref": "#/definitions/ErrorObject"
+     }
+    }
+   },
+   "required": [
+    "from",
+    "id",
+    "timestamp",
+    "type",
+    "errors"
+   ]
+  },
+  "ErrorObject": {
+   "type": "object",
+   "properties": {
+    "message": {
+     "type": "string"
+    },
+    "type": {
+     "type": "string"
+    },
+    "code": {
+     "type": "integer"
+    }
+   },
+   "required": [
+    "message",
+    "type",
+    "code"
+   ]
+  },
+  "ButtonMessage": {
+   "type": "object",
+   "properties": {
+    "from": {
+     "type": "string"
+    },
+    "id": {
+     "type": "string"
+    },
+    "timestamp": {
+     "type": "string"
+    },
+    "type": {
+     "type": "string",
+     "enum": [
+      "button"
+     ]
+    },
+    "context": {
+     "type": "object",
+     "properties": {
+      "from": {
+       "type": "string"
+      },
+      "id": {
+       "type": "string"
+      }
+     },
+     "required": [
+      "from",
+      "id"
+     ]
+    },
+    "button": {
+     "type": "object",
+     "properties": {
+      "payload": {
+       "type": "string"
+      },
+      "text": {
+       "type": "string"
+      }
+     },
+     "required": [
+      "payload",
+      "text"
+     ]
+    }
+   },
+   "required": [
+    "from",
+    "id",
+    "timestamp",
+    "type",
+    "context",
+    "button"
+   ]
+  },
+  "InteractiveMessageReply": {
+   "type": "object",
+   "properties": {
+    "from": {
+     "type": "string"
+    },
+    "id": {
+     "type": "string"
+    },
+    "timestamp": {
+     "type": "string"
+    },
+    "type": {
+     "type": "string",
+     "enum": [
+      "interactive"
+     ]
+    },
+    "context": {
+     "type": "object",
+     "properties": {
+      "from": {
+       "type": "string"
+      },
+      "id": {
+       "type": "string"
+      }
+     },
+     "required": [
+      "from",
+      "id"
+     ]
+    },
+    "interactive": {
+     "type": "object",
+     "properties": {
+      "type": {
+       "type": "string",
+       "enum": [
+        "list_reply",
+        "button_reply"
+       ]
+      }
+     },
+     "required": [
+      "type"
+     ]
+    }
+   },
+   "required": [
+    "from",
+    "id",
+    "timestamp",
+    "type",
+    "context",
+    "interactive"
+   ]
+  },
+  "OrderMessage": {
+   "type": "object",
+   "properties": {
+    "from": {
+     "type": "string"
+    },
+    "id": {
+     "type": "string"
+    },
+    "timestamp": {
+     "type": "string"
+    },
+    "type": {
+     "type": "string",
+     "enum": [
+      "order"
+     ]
+    },
+    "order": {
+     "type": "object",
+     "properties": {
+      "catalog_id": {
+       "type": "string"
+      },
+      "text": {
+       "type": "string"
+      },
+      "product_items": {
+       "type": "array",
+       "items": {
+        "type": "object",
+        "properties": {
+         "product_retailer_id": {
+          "type": "string"
+         },
+         "quantity": {
+          "type": "integer"
+         },
+         "item_price": {
+          "type": "number"
+         },
+         "currency": {
+          "type": "string"
+         }
+        },
+        "required": [
+         "product_retailer_id",
+         "quantity",
+         "item_price",
+         "currency"
+        ]
+       }
+      }
+     },
+     "required": [
+      "catalog_id",
+      "text",
+      "product_items"
+     ]
+    }
+   },
+   "required": [
+    "from",
+    "id",
+    "timestamp",
+    "type",
+    "order"
+   ]
+  },
+  "IncomingMessageValueSystem": {
+   "type": "object",
+   "properties": {
+    "messaging_product": {
+     "type": "string"
+    },
+    "metadata": {
+     "$ref": "#/definitions/Metadata"
+    },
+    "messages": {
+     "type": "array",
+     "items": {
+      "$ref": "#/definitions/SystemMessage"
+     }
+    }
+   },
+   "required": [
+    "messaging_product",
+    "metadata",
+    "messages"
+   ],
+   "not": {
+    "required": [
+     "contacts"
+    ]
+   }
+  },
+  "SystemMessage": {
+   "type": "object",
+   "properties": {
+    "from": {
+     "type": "string"
+    },
+    "id": {
+     "type": "string"
+    },
+    "timestamp": {
+     "type": "string"
+    },
+    "type": {
+     "type": "string",
+     "enum": [
+      "system"
+     ]
+    },
+    "system": {
+     "type": "object",
+     "properties": {
+      "body": {
+       "type": "string"
+      },
+      "wa_id": {
+       "type": "string"
+      },
+      "type": {
+       "type": "string",
+       "enum": [
+        "user_changed_number",
+        "user_changed_user_id"
+       ]
+      },
+      "user_id": {
+       "type": "string"
+      },
+      "parent_user_id": {
+       "type": "string"
+      },
+      "previous_user_id": {
+       "type": "string"
+      },
+      "previous_parent_user_id": {
+       "type": "string"
+      }
+     },
+     "required": [
+      "body",
+      "type"
+     ]
+    }
+   },
+   "required": [
+    "from",
+    "id",
+    "timestamp",
+    "type",
+    "system"
+   ]
+  },
+  "StatusMessageValue": {
+   "type": "object",
+   "properties": {
+    "messaging_product": {
+     "type": "string"
+    },
+    "metadata": {
+     "$ref": "#/definitions/Metadata"
+    },
+    "statuses": {
+     "type": "array",
+     "items": {
+      "$ref": "#/definitions/Statuses"
+     }
+    }
+   },
+   "required": [
+    "messaging_product",
+    "metadata",
+    "statuses"
+   ]
+  },
+  "Statuses": {
+   "type": "object",
+   "properties": {
+    "id": {
+     "type": "string"
+    },
+    "status": {
+     "type": "string",
+     "enum": [
+      "sent",
+      "delivered",
+      "read",
+      "failed"
+     ]
+    },
+    "timestamp": {
+     "type": "string"
+    },
+    "recipient_id": {
+     "type": "string"
+    },
+    "group_id": {
+     "type": "string"
+    },
+    "conversation": {
+     "$ref": "#/definitions/Conversation"
+    },
+    "pricing": {
+     "$ref": "#/definitions/Pricing"
+    },
+    "errors": {
+     "type": "array",
+     "items": {
+      "$ref": "#/definitions/StatusError"
+     }
+    }
+   },
+   "required": [
+    "id",
+    "status",
+    "timestamp",
+    "recipient_id"
+   ]
+  },
+  "Conversation": {
+   "type": "object",
+   "properties": {
+    "id": {
+     "type": "string"
+    },
+    "expiration_timestamp": {
+     "type": "string"
+    },
+    "origin": {
+     "$ref": "#/definitions/ConversationOrigin"
+    }
+   }
+  },
+  "ConversationOrigin": {
+   "type": "object",
+   "properties": {
+    "type": {
+     "type": "string"
+    }
+   }
+  },
+  "Pricing": {
+   "type": "object",
+   "properties": {
+    "billable": {
+     "type": "boolean"
+    },
+    "pricing_model": {
+     "type": "string",
+     "enum": [
+      "CBP",
+      "PMP"
+     ]
+    },
+    "category": {
+     "type": "string"
+    }
+   }
+  },
+  "StatusError": {
+   "type": "object",
+   "properties": {
+    "code": {
+     "type": "integer"
+    },
+    "title": {
+     "type": "string"
+    },
+    "message": {
+     "type": "string"
+    },
+    "error_data": {
+     "$ref": "#/definitions/ErrorData"
+    },
+    "href": {
+     "type": "string"
+    }
+   }
+  },
+  "ErrorData": {
+   "type": "object",
+   "properties": {
+    "details": {
+     "type": "string"
+    }
+   }
+  },
+  "GroupValue": {
+   "type": "object",
+   "properties": {
+    "messaging_product": {
+     "type": "string"
+    },
+    "metadata": {
+     "$ref": "#/definitions/Metadata"
+    },
+    "groups": {
+     "type": "array",
+     "items": {
+      "$ref": "#/definitions/Groups"
+     }
+    }
+   },
+   "required": [
+    "messaging_product",
+    "metadata",
+    "groups"
+   ]
+  },
+  "Groups": {
+   "type": "object",
+   "required": [
+    "timestamp",
+    "group_id",
+    "type",
+    "request_id"
+   ],
+   "properties": {
+    "timestamp": {
+     "type": "integer"
+    },
+    "group_id": {
+     "type": "string"
+    },
+    "type": {
+     "type": "string",
+     "enum": [
+      "group_create",
+      "group_delete",
+      "group_settings_update",
+      "group_add_participants",
+      "group_remove_participants"
+     ]
+    },
+    "request_id": {
+     "type": "string"
+    },
+    "subject": {
+     "type": "string"
+    },
+    "description": {
+     "type": "string"
+    },
+    "added_participants": {
+     "type": "array",
+     "items": {
+      "$ref": "#/definitions/GroupParticipant"
+     }
+    },
+    "removed_participants": {
+     "type": "array",
+     "items": {
+      "$ref": "#/definitions/GroupParticipant"
+     }
+    },
+    "profile_picture": {
+     "$ref": "#/definitions/GroupProfilePicture"
+    }
+   }
+  },
+  "GroupParticipant": {
+   "type": "object",
+   "properties": {
+    "input": {
+     "type": "string"
+    },
+    "wa_id": {
+     "type": "string"
+    }
+   }
+  },
+  "GroupProfilePicture": {
+   "type": "object",
+   "properties": {
+    "mime_type": {
+     "type": "string"
+    },
+    "sha256": {
+     "type": "string"
+    }
+   }
+  }
+ }
+}

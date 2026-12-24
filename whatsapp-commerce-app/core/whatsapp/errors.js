@@ -1,0 +1,57 @@
+/** Meta's error codes in plain words. `retry` means sending again later can work. */
+const ERRORS = {
+  0: ['Meta did not accept the access token.', 'Create a new permanent token and paste it in Settings, WhatsApp.'],
+  3: ['The access token is missing a permission.', 'Create the token again with both WhatsApp permissions ticked.'],
+  4: ['Too many requests at once.', 'Wait a few minutes and try again.', true],
+  10: ['The access token is missing a permission.', 'Create the token again with both WhatsApp permissions ticked.'],
+  33: ['That phone number ID does not exist, or this token cannot use it.', 'Check the Phone number ID in Settings, WhatsApp.'],
+  100: ['Meta did not understand part of the message.', 'Check the message for unusual characters and try again.'],
+  190: ['Your WhatsApp access token has expired.', 'Create a permanent token and paste it in Settings, WhatsApp.'],
+  368: ['Meta has temporarily blocked this WhatsApp account for a policy problem.', 'Open WhatsApp Manager to see why and ask for a review.'],
+  80007: ['Your account reached its limit for now.', 'Wait a while and try again.', true],
+  130429: ['Too many messages at once.', 'It will be sent again shortly.', true],
+  130472: ['Meta held this message back as part of a test on marketing messages.', 'Do not send it again. Wait for the customer to write to you.'],
+  130497: ['Your business type cannot message customers in this country.', 'See the WhatsApp Business policy.'],
+  131000: ['WhatsApp had a problem.', 'Try again in a minute.', true],
+  131005: ['The access token is missing a permission.', 'Create the token again with both WhatsApp permissions ticked.'],
+  131008: ['Part of the message is missing.', 'Fill in every field and try again.'],
+  131009: ['Part of the message is not valid.', 'Check phone numbers, links and text length.'],
+  131016: ['WhatsApp is briefly unavailable.', 'Try again in a minute.', true],
+  131021: ['You cannot message your own business number.', 'Use a different phone number.'],
+  131026: ['This person could not be reached on WhatsApp.', 'The number may not use WhatsApp, or their app is out of date.'],
+  131030: ['This number is not on your test list.', 'While you use Meta’s test number, add each phone under API Setup in your Meta app.'],
+  131031: ['Your WhatsApp Business account is locked.', 'Open WhatsApp Manager to see why.'],
+  131037: ['Your display name is not approved yet.', 'Check the display name in WhatsApp Manager.'],
+  131042: ['There is a payment problem on your Meta account.', 'Add or fix the payment method in WhatsApp Manager.'],
+  131045: ['This phone number is not registered.', 'Run the connection check in Settings, WhatsApp.'],
+  131047: ['More than 24 hours have passed since this customer last wrote.', 'Send an approved template instead.'],
+  131048: ['WhatsApp limited your sending because people reported or blocked you.', 'Pause broadcasts and check your quality rating in WhatsApp Manager.'],
+  131049: ['WhatsApp chose not to deliver this marketing message.', 'This person has had many offers lately, or has a US number. Do not send it again right away.'],
+  131050: ['This customer turned off marketing messages from you.', 'You can still send order updates.'],
+  131051: ['WhatsApp does not support this kind of message.', 'Send it another way.'],
+  131052: ['The customer’s file could not be downloaded.', 'Ask them to send it again.'],
+  131053: ['WhatsApp could not read this file.', 'Use a JPG or PNG photo, or an MP4 video.'],
+  131056: ['Too many messages to this person in a short time.', 'Wait a moment.', true],
+  131057: ['Your WhatsApp account is being updated by Meta.', 'Try again in a few minutes.', true],
+  131062: ['This customer hides their number, and this message needs it.', 'Ask them to share their phone number.'],
+  131063: ['Marketing messages are switched off for this account.', 'Check your account in WhatsApp Manager.'],
+  132000: ['The template needs a different number of details.', 'Refresh your templates and try again.'],
+  132001: ['This template does not exist or is not approved yet.', 'Check it under Marketing, Templates.'],
+  132005: ['The finished template text is too long.', 'Shorten the details you filled in.'],
+  132007: ['The template breaks a WhatsApp rule.', 'Edit it and send it for approval again.'],
+  132012: ['A template detail is in the wrong format.', 'Refresh your templates and try again.'],
+  132015: ['This template is paused because of low quality.', 'Improve it, or use another template.'],
+  132016: ['This template was switched off for low quality.', 'Create a new one.'],
+  133005: ['The two-step PIN is wrong.', 'Reset the PIN in WhatsApp Manager and try again.'],
+  133006: ['This phone number has not been verified.', 'Verify it by SMS or call in WhatsApp Manager.'],
+  133010: ['This phone number is not registered.', 'Run the connection check in Settings, WhatsApp.'],
+  133016: ['Too many registration attempts.', 'Wait 72 hours and try again.'],
+  138006: ['This customer has not allowed you to call them.', 'Send a request for permission to call first.'],
+};
+
+export function explainError({ code, error_subcode: subcode, title, message, error_data: data } = {}) {
+  const known = (code === 100 && ERRORS[subcode]) || ERRORS[code] || (code >= 200 && code <= 299 ? ERRORS[10] : null);
+  const original = data?.details || message || title || '';
+  if (known) return { code, message: known[0], fix: known[1], retry: Boolean(known[2]), original };
+  return { code, message: original || 'WhatsApp did not accept this message.', fix: '', retry: false, original };
+}

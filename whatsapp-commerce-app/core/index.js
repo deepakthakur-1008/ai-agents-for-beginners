@@ -1,0 +1,197 @@
+/**
+ * The whole app, without a web server: give it a database, a place for files, and a way to reach the
+ * internet, and it handles requests, webhooks and scheduled work.
+ */
+import { createBus, createLanes } from './lib/tasks.js';
+import { HOUR } from './lib/time.js';
+import { AppError } from './lib/util.js';
+import { createRoutes } from './routes.js';
+import { migrate } from './schema.js';
+import { alertService } from './services/alerts.js';
+import { automationService } from './services/automations.js';
+import { botService } from './services/bot.js';
+import { callService } from './services/calls.js';
+import { campaignService } from './services/campaigns.js';
+import { cartService } from './services/carts.js';
+import { codeService } from './services/codes.js';
+import { connectionService } from './services/connection.js';
+import { contactService } from './services/contacts.js';
+import { conversationService } from './services/conversations.js';
+import { jobService } from './services/jobs.js';
+import { mediaService } from './services/media.js';
+import { messageService } from './services/messages.js';
+import { orderService } from './services/orders.js';
+import { paymentService } from './services/payments.js';
+import { productService } from './services/products.js';
+import { reportService } from './services/reports.js';
+import { settingsService } from './services/settings.js';
+import { templateService } from './services/templates.js';
+import { userService } from './services/users.js';
+import { cloudApi } from './whatsapp/cloud.js';
+import { explainError } from './whatsapp/errors.js';
+import { simulator } from './whatsapp/simulator.js';
+import { readWebhook } from './whatsapp/webhook.js';
+
+/**
+ * @param options.db         { all, get, run, exec, tx }
+ * @param options.files      { put(id, bytes), get(id), remove(id) }
+ * @param options.secrets    { seal(text), open(text) }
+ * @param options.passwords  { hash(password), verify(password, hash) }
+ * @param options.assets     (name) => bytes of a sample photo
+ * @param options.publicUrl  () => the address customers use, without a slash at the end
+ */
+export function createCore({
+  db,
+  files,
+  secrets,
+  passwords,
+  assets,
+  publicUrl,
+  setupCode = null,
+  fetch = globalThis.fetch,
+  now = Date.now,
+  later = (work, ms) => setTimeout(work, ms),
+  log = console,
+}) {
+  migrate(db);
+  const bus = createBus();
+  const lanes = createLanes((error) => log.error(error));
+  // Services find each other here, so they can call one another in any direction.
+  const core = { db, files, secrets, passwords, assets, publicUrl, setupCode, fetch, now, log, emit: bus.emit, lanes };
+
+  core.settings = settingsService(core);
+  const practice = simulator({ ...core, deliver: webhook, later: (work, ms) => later(() => safely(work), ms) });
+  const live = cloudApi({ fetch, config: () => core.settings.get('whatsapp') });
+  Object.assign(core, { practice, live, api: () => (core.settings.get('whatsapp').mode === 'live' ? live : practice) });
+
+  const add = (name, service) => {
+    core[name] = service(core);
+  };
+  add('jobs', jobService);
+  add('alerts', alertService);
+  add('media', mediaService);
+  add('contacts', contactService);
+  add('conversations', conversationService);
+  add('messages', messageService);
+  add('templates', templateService);
+  add('products', productService);
+  add('carts', cartService);
+  // Orders and payments need each other.
+  core.payments = {};
+  core.orders = {};
+  Object.assign(core.payments, paymentService(core));
+  Object.assign(core.orders, orderService(core));
+  add('campaigns', campaignService);
+  add('bot', botService);
+  add('automations', automationService);
+  add('codes', codeService);
+  add('calls', callService);
+  add('reports', reportService);
+  add('users', userService);
+  add('connection', connectionService);
+
+  function safely(work) {
+    try {
+      Promise.resolve(work()).catch((error) => log.error(error));
+    } catch (error) {
+      log.error(error);
+    }
+  }
+
+  /** What happens after a customer's message is saved: fetch the file in it, then answer. */
+  function followUp({ message, contact, first }) {
+    lanes.add(message.conversationId, async () => {
+      if (message.content.metaId) await core.messages.fetchFile(message.id);
+      await core.bot.handle({ contact, message, first });
+    });
+  }
+
+  const HANDLERS = {
+    message(event) {
+      const received = core.messages.receive(event);
+      if (!received) return;
+      if (event.content.type === 'call_permission') core.calls.savePermission(received.contact.id, event.content);
+      followUp(received);
+    },
+    echo(event) {
+      const message = core.messages.echo(event);
+      if (message?.content.metaId) lanes.add(message.conversationId, () => core.messages.fetchFile(message.id));
+    },
+    reaction: (event) => core.messages.react(event),
+    edit: (event) => core.messages.edit(event),
+    revoke: (event) => core.messages.revoke(event),
+    status: (event) => core.messages.applyStatus(event),
+    template: (event) => core.templates.applyStatus(event),
+    call: (event) => core.calls.receive(event),
+    call_status: (event) => core.calls.receive(event),
+    identity(event) {
+      const contact = core.contacts.changeIdentity(event);
+      if (contact) core.messages.system(core.conversations.ensure(contact.id).id, event.text);
+    },
+    preference(event) {
+      const contact = core.contacts.resolve(event.from);
+      core.contacts.setMarketing(contact.id, event.marketing, 'WhatsApp settings');
+    },
+    quality(event) {
+      if (event.limit) core.settings.save('whatsapp', { limit: String(event.limit) });
+      if (['DOWNGRADE', 'FLAGGED'].includes(event.event)) {
+        core.alerts.raise('quality', 'warning', 'WhatsApp lowered the quality rating of your number. Send fewer offers for a while, and only to people who want them.');
+      }
+    },
+    alert(event) {
+      const text = event.error ? explainError(event.error).message : (event.text ?? `WhatsApp sent a notice about your account: ${String(event.event).toLowerCase().replaceAll('_', ' ')}.`);
+      core.alerts.raise(event.key, 'warning', text);
+    },
+  };
+
+  /** Takes a webhook payload from Meta, or from the practice phone. */
+  function webhook(payload) {
+    const { mode, phoneNumberId, webhookAt } = core.settings.get('whatsapp');
+    const own = mode === 'live' ? phoneNumberId : 'PRACTICE';
+    for (const event of readWebhook(payload)) {
+      // One Meta app can serve several numbers. Only listen to ours.
+      if (event.phoneNumberId && event.phoneNumberId !== own) continue;
+      HANDLERS[event.kind]?.(event);
+    }
+    if (mode === 'live' && now() - (webhookAt ?? 0) > HOUR / 6) core.settings.save('whatsapp', { webhookAt: now() });
+  }
+
+  const handle = createRoutes(core);
+  let lastCleanup = 0;
+  let lastSync = now();
+
+  return Object.assign(core, {
+    webhook,
+    handle,
+    subscribe: bus.subscribe,
+
+    /** Finishes anything that was interrupted. Run once at start. */
+    recover() {
+      const interrupted = JSON.stringify({ message: 'The app restarted while this was being sent.', fix: 'Check with the customer before you send it again.' });
+      db.run("UPDATE messages SET status = 'failed', error = ? WHERE status = 'sending'", interrupted);
+      core.campaigns.recover();
+      core.calls.recover();
+    },
+
+    /** Runs whatever is due. Call it about once a second. */
+    async tick() {
+      await Promise.all([core.jobs.runDue(), core.campaigns.work()]).catch((error) => log.error(error));
+      if (now() - lastCleanup > HOUR) {
+        lastCleanup = now();
+        db.run('DELETE FROM early_statuses WHERE received_at < ?', now() - HOUR);
+        db.run('DELETE FROM sessions WHERE expires_at < ?', now());
+        db.run('DELETE FROM otps WHERE expires_at < ?', now() - HOUR);
+      }
+      if (core.api().mode === 'live' && now() - lastSync > 6 * HOUR) {
+        lastSync = now();
+        await core.templates.sync().catch((error) => {
+          if (error.detail?.code === 190) core.alerts.raise('token', 'error', error.message);
+          else if (!(error instanceof AppError)) log.error(error);
+        });
+      }
+    },
+
+    /** Waits until replies in progress are finished. Used by tests and at shutdown. */
+    idle: () => lanes.idle(),
+  });
+}

@@ -1,0 +1,82 @@
+import { isWebm, webmToOgg } from '../lib/ogg.js';
+import { fail, newId, notFound, oneLine } from '../lib/util.js';
+import { FILES, baseMime, fileKind } from '../whatsapp/limits.js';
+
+const text = (bytes, from, to) => String.fromCharCode(...bytes.subarray(from, to));
+
+/** Works out what a file really is from its first bytes, not from its name. */
+export function sniff(bytes, claimed) {
+  if (bytes[0] === 0xff && bytes[1] === 0xd8 && bytes[2] === 0xff) return 'image/jpeg';
+  if (bytes[0] === 0x89 && text(bytes, 1, 4) === 'PNG') return 'image/png';
+  if (text(bytes, 0, 4) === 'RIFF' && text(bytes, 8, 12) === 'WEBP') return 'image/webp';
+  if (text(bytes, 0, 4) === 'GIF8') return 'image/gif';
+  if (text(bytes, 0, 4) === '%PDF') return 'application/pdf';
+  if (text(bytes, 0, 4) === 'OggS') return 'audio/ogg';
+  if (text(bytes, 0, 5) === '#!AMR') return 'audio/amr';
+  if (text(bytes, 0, 3) === 'ID3' || (bytes[0] === 0xff && (bytes[1] & 0xe6) === 0xe2)) return 'audio/mpeg';
+  if (bytes[0] === 0xff && (bytes[1] & 0xf6) === 0xf0) return 'audio/aac';
+  if (text(bytes, 4, 8) === 'ftyp') {
+    if (text(bytes, 8, 11) === '3gp') return 'video/3gpp';
+    return text(bytes, 8, 11) === 'M4A' || baseMime(claimed).startsWith('audio/') ? 'audio/mp4' : 'video/mp4';
+  }
+  if (isWebm(bytes)) return baseMime(claimed) === 'audio/webm' ? 'audio/webm' : 'video/webm';
+  const mime = baseMime(claimed);
+  // Never believe a claim that a file is a photo, video or sound when its contents say otherwise.
+  return !mime || /^(image|video|audio)\//.test(mime) ? 'application/octet-stream' : mime;
+}
+
+export function mediaService({ db, now, files }) {
+  const row = (id) => db.get('SELECT * FROM media WHERE id = ?', id) ?? notFound('That file');
+
+  async function save(bytes, { mime, filename, isPublic = false, id = newId('med') } = {}) {
+    if (!bytes?.length) fail('That file is empty.');
+    const type = sniff(bytes, mime);
+    await files.put(id, bytes);
+    db.run(
+      'INSERT OR REPLACE INTO media (id, mime, filename, size, is_public, created_at) VALUES (?, ?, ?, ?, ?, ?)',
+      id, type, oneLine(filename, 200) || null, bytes.length, isPublic, now(),
+    );
+    return id;
+  }
+
+  return {
+    row,
+    save,
+
+    async read(id) {
+      const file = row(id);
+      return { bytes: await files.get(id), mime: file.mime, filename: file.filename ?? id, isPublic: Boolean(file.is_public) };
+    },
+
+    url: (id, base) => `${base}/media/${id}`,
+
+    /** Saves a file someone picked in the app and says how WhatsApp will show it. */
+    async upload(bytes, { mime, filename, purpose }) {
+      let data = bytes;
+      let type = sniff(bytes, mime);
+      if (purpose === 'voice' && type.endsWith('/webm')) {
+        try {
+          data = webmToOgg(bytes);
+        } catch (error) {
+          fail(error.message);
+        }
+        type = 'audio/ogg';
+      }
+      const isPhoto = ['product', 'photo'].includes(purpose);
+      const kind = isPhoto ? 'image' : purpose === 'sticker' ? 'sticker' : fileKind(type);
+      const { label, max, types } = FILES[kind];
+      if (types && !types.includes(type)) {
+        fail(kind === 'image' ? 'Use a JPG or PNG photo.' : kind === 'sticker' ? 'A sticker must be a WebP picture.' : `${label} of this type cannot be sent.`);
+      }
+      if (data.length > max) fail(`That file is too big. ${label} can be up to ${max >= 1048576 ? `${max / 1048576} MB` : `${max / 1024} KB`}.`);
+      const id = await save(data, { mime: type, filename, isPublic: isPhoto });
+      return { id, kind, mime: type, filename: oneLine(filename, 200), size: data.length };
+    },
+
+    async remove(id) {
+      db.run('DELETE FROM media WHERE id = ?', id);
+      db.run('DELETE FROM meta_uploads WHERE source = ?', id);
+      await files.remove(id);
+    },
+  };
+}

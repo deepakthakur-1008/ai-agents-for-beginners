@@ -1,0 +1,167 @@
+import { DAY } from '../lib/time.js';
+import { clip, fail, newId, notFound, parseJson } from '../lib/util.js';
+import { previewText } from '../whatsapp/message.js';
+
+export function conversationService({ db, now, emit, contacts, settings, api, log }) {
+  const row = (id) => db.get('SELECT * FROM conversations WHERE id = ?', id) ?? notFound('That chat');
+  const changed = (id) => emit('conversation.changed', { id });
+
+  function ensure(contactId) {
+    const existing = db.get('SELECT * FROM conversations WHERE contact_id = ?', contactId);
+    if (existing) return existing;
+    const id = newId('cnv');
+    db.run('INSERT INTO conversations (id, contact_id, created_at) VALUES (?, ?, ?)', id, contactId, now());
+    return row(id);
+  }
+
+  /** WhatsApp allows free-form replies for 24 hours after the customer's last message. */
+  const windowEnd = (conversation) => (conversation.last_inbound_at ? conversation.last_inbound_at + DAY : 0);
+  const isOpen = (conversation) => windowEnd(conversation) > now();
+
+  function view(conversation) {
+    const contact = contacts.row(conversation.contact_id);
+    const last = conversation.last_message_id && db.get('SELECT * FROM messages WHERE id = ?', conversation.last_message_id);
+    const details = contacts.view(contact);
+    return {
+      id: conversation.id,
+      contact: {
+        id: details.id,
+        name: details.name,
+        phone: details.phone,
+        username: details.username,
+        labels: details.labels,
+        blocked: details.blocked,
+        practice: details.practice,
+      },
+      last: last && {
+        text: clip(last.revoked ? 'This message was deleted' : previewText({ type: last.type, ...parseJson(last.content, {}) }), 120),
+        type: last.type,
+        direction: last.direction,
+        status: last.status,
+        at: last.created_at,
+      },
+      unread: conversation.unread,
+      pinned: Boolean(conversation.pinned),
+      archived: Boolean(conversation.archived),
+      muted: Boolean(conversation.muted),
+      needsHuman: Boolean(conversation.needs_human),
+      assignedTo: conversation.assigned_to,
+      botPausedUntil: conversation.bot_paused_until > now() ? conversation.bot_paused_until : null,
+      windowEndsAt: windowEnd(conversation) || null,
+      freeUntil: conversation.free_until > now() ? conversation.free_until : null,
+      ad: parseJson(conversation.referral),
+    };
+  }
+
+  const FILTERS = {
+    all: 'v.archived = 0',
+    unread: 'v.archived = 0 AND v.unread > 0',
+    waiting: 'v.archived = 0 AND v.needs_human = 1',
+    mine: 'v.archived = 0 AND v.assigned_to = ?',
+    archived: 'v.archived = 1',
+  };
+
+  return {
+    row,
+    ensure,
+    view,
+    isOpen,
+    windowEnd,
+    changed,
+
+    list({ filter = 'all', label = '', q = '', limit = 60, offset = 0 }, user) {
+      const where = [FILTERS[filter] ?? FILTERS.all, 'v.last_message_at IS NOT NULL'];
+      const params = filter === 'mine' ? [user.id] : [];
+      if (label) {
+        where.push('EXISTS (SELECT 1 FROM contact_labels cl WHERE cl.contact_id = v.contact_id AND cl.label_id = ?)');
+        params.push(label);
+      }
+      if (q.trim()) {
+        const text = `%${q.trim().replace(/[%_\\]/g, '\\$&')}%`;
+        const digits = q.replace(/\D/g, '');
+        where[0] = '1 = 1';
+        where.push(
+          `(c.name LIKE ? ESCAPE '\\' OR c.profile_name LIKE ? ESCAPE '\\' OR c.username LIKE ? ESCAPE '\\'${digits.length > 2 ? ' OR c.wa_id LIKE ?' : ''})`,
+        );
+        params.push(text, text, text, ...(digits.length > 2 ? [`%${digits}%`] : []));
+      }
+      const rows = db.all(
+        `SELECT v.* FROM conversations v JOIN contacts c ON c.id = v.contact_id WHERE ${where.join(' AND ')}
+         ORDER BY v.pinned DESC, v.last_message_at DESC LIMIT ? OFFSET ?`,
+        ...params, Math.min(200, Number(limit) || 60), Number(offset) || 0,
+      );
+      return rows.map(view);
+    },
+
+    counts(user) {
+      const count = (where, ...params) => db.get(`SELECT count(*) AS n FROM conversations v WHERE ${where} AND v.last_message_at IS NOT NULL`, ...params).n;
+      return {
+        unread: count(`${FILTERS.unread} AND v.muted = 0`),
+        waiting: count(FILTERS.waiting),
+        mine: count(FILTERS.mine, user.id),
+        archived: count(FILTERS.archived),
+      };
+    },
+
+    update(id, input) {
+      row(id);
+      const columns = { pinned: 'pinned', archived: 'archived', muted: 'muted', needsHuman: 'needs_human' };
+      for (const [key, column] of Object.entries(columns)) {
+        if (key in input) db.run(`UPDATE conversations SET ${column} = ? WHERE id = ?`, Boolean(input[key]), id);
+      }
+      if ('assignedTo' in input) {
+        const user = input.assignedTo || null;
+        if (user && !db.get('SELECT 1 FROM users WHERE id = ? AND active = 1', user)) fail('That team member was not found.');
+        db.run('UPDATE conversations SET assigned_to = ? WHERE id = ?', user, id);
+      }
+      if ('botPaused' in input) {
+        db.run('UPDATE conversations SET bot_paused_until = ? WHERE id = ?', input.botPaused ? now() + 365 * DAY : null, id);
+      }
+      if ('unread' in input) db.run('UPDATE conversations SET unread = ? WHERE id = ?', input.unread ? 1 : 0, id);
+      changed(id);
+      return view(row(id));
+    },
+
+    /** Clears the unread badge and, if allowed in Settings, shows the customer blue ticks. */
+    async markRead(id) {
+      const conversation = row(id);
+      if (!conversation.unread) return;
+      db.run('UPDATE conversations SET unread = 0 WHERE id = ?', id);
+      changed(id);
+      if (!settings.get('inbox').readReceipts) return;
+      const last = db.get(
+        "SELECT wamid FROM messages WHERE conversation_id = ? AND direction = 'in' AND wamid IS NOT NULL ORDER BY created_at DESC LIMIT 1",
+        id,
+      );
+      const contact = contacts.row(conversation.contact_id);
+      if (!last || (contact.demo && api().mode === 'live')) return;
+      await api().markRead(last.wamid).catch((error) => log.warn(`Read receipt not sent: ${error.message}`));
+    },
+
+    async showTyping(id) {
+      const conversation = row(id);
+      const contact = contacts.row(conversation.contact_id);
+      if (!isOpen(conversation) || (contact.demo && api().mode === 'live')) return;
+      const last = db.get(
+        "SELECT wamid FROM messages WHERE conversation_id = ? AND direction = 'in' AND wamid IS NOT NULL ORDER BY created_at DESC LIMIT 1",
+        id,
+      );
+      if (last) await api().markRead(last.wamid, { typing: true }).catch(() => {});
+    },
+
+    flow: (id) => parseJson(row(id).flow),
+    setFlow(id, flow) {
+      db.run('UPDATE conversations SET flow = ? WHERE id = ?', flow && JSON.stringify({ ...flow, at: now() }), id);
+    },
+
+    remove(id) {
+      row(id);
+      db.run('DELETE FROM messages WHERE conversation_id = ?', id);
+      db.run(
+        'UPDATE conversations SET last_message_id = NULL, last_message_at = NULL, unread = 0, needs_human = 0, flow = NULL WHERE id = ?',
+        id,
+      );
+      changed(id);
+    },
+  };
+}

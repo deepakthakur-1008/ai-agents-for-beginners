@@ -1,0 +1,195 @@
+import assert from 'node:assert/strict';
+import { test } from 'node:test';
+import { fakeMeta } from './helpers/meta.js';
+import { createWorld } from './helpers/world.js';
+
+const DETAILS = { phoneNumberId: '111', wabaId: '222', appId: '333', accessToken: ' EAAtoken\n', appSecret: 'shhh' };
+
+async function liveWorld() {
+  const meta = fakeMeta();
+  const world = await createWorld({ sample: true, fetch: meta.fetch });
+  await world.api('POST', '/connection', DETAILS);
+  const result = await world.api('POST', '/connection/live');
+  assert.equal(result.live, true, JSON.stringify(result.steps));
+  return { meta, world };
+}
+const from = (world, digits = '919811122233') => world.core.contacts.byPhone(digits);
+
+test('connecting explains each problem in plain words', async () => {
+  const meta = fakeMeta();
+  const world = await createWorld({ fetch: meta.fetch });
+  const failed = async () => (await world.api('POST', '/connection/live')).steps.find((s) => s.state === 'failed');
+  assert.match((await failed()).note, /Still missing: Phone number ID/);
+  await world.api('POST', '/connection', { ...DETAILS, appSecret: 'wrong' });
+  assert.match((await failed()).note, /did not accept/);
+  await world.api('POST', '/connection', DETAILS);
+  meta.token.scopes = ['whatsapp_business_messaging'];
+  assert.match((await failed()).note, /whatsapp_business_management/);
+  meta.token.scopes.push('whatsapp_business_management');
+  meta.token.expires_at = world.now() / 1000 + 7200;
+  const { live, steps } = await world.api('POST', '/connection/live');
+  assert.equal(live, true);
+  assert.match(steps.find((s) => s.id === 'token').note, /temporary token/);
+  assert.match(steps.find((s) => s.id === 'register').note, /PIN is \d{6}/);
+  const hook = meta.requests.find((r) => r.path === '/333/subscriptions').body;
+  assert.equal(hook.callback_url, 'https://shop.example/webhooks/whatsapp');
+  assert.match(hook.fields, /messages/);
+  assert.equal(world.core.settings.get('whatsapp').verifyToken, hook.verify_token);
+});
+
+test('without a public https address the app says so and stays in practice mode', async () => {
+  const meta = fakeMeta();
+  const world = await createWorld({ fetch: meta.fetch, publicUrl: 'http://localhost:3000' });
+  await world.api('POST', '/connection', DETAILS);
+  const { live, steps } = await world.api('POST', '/connection/live');
+  assert.equal(live, false);
+  assert.match(steps.find((s) => s.id === 'webhook').note, /public https address/);
+  assert.equal(world.core.api().mode, 'demo');
+});
+
+test('a real customer writes, gets the menu, and shops', async () => {
+  const { meta, world } = await liveWorld();
+  world.core.webhook(meta.incoming({ type: 'text', text: { body: 'Hello' } }));
+  await world.pass();
+  const customer = from(world);
+  assert.equal(customer.demo, 0);
+  assert.equal(meta.sent().at(-1).interactive.type, 'button');
+  assert.equal(meta.sent().at(-1).to, '919811122233');
+  world.core.webhook(meta.incoming({ type: 'interactive', context: { id: 'x' }, interactive: { type: 'list_reply', list_reply: { id: 'cat:Kitchen', title: 'Kitchen' } } }));
+  await world.pass();
+  const carousel = meta.sent().at(-1).interactive;
+  assert.equal(carousel.type, 'carousel');
+  assert.match(carousel.action.cards[0].header.image.link, /^https:\/\/shop\.example\/media\/med_/);
+});
+
+test('messages for another number on the same Meta app are ignored', async () => {
+  const { meta, world } = await liveWorld();
+  const payload = meta.incoming({ type: 'text', text: { body: 'Wrong shop' } });
+  payload.entry[0].changes[0].value.metadata.phone_number_id = '999';
+  world.core.webhook(payload);
+  await world.pass();
+  assert.equal(from(world), undefined);
+});
+
+test('photos from customers are downloaded; photos to customers are uploaded once', async () => {
+  const { meta, world } = await liveWorld();
+  meta.files.set('file1', Uint8Array.from([0xff, 0xd8, 0xff, 1, 2, 3]));
+  world.core.webhook(meta.incoming({ type: 'image', image: { id: 'file1', mime_type: 'image/jpeg', sha256: 'x', caption: 'Is this right?' } }));
+  await world.pass();
+  const [message] = world.thread(from(world));
+  assert.match(message.content.media, /^med_/);
+  assert.ok(!('metaId' in message.content));
+  assert.equal(world.core.media.row(message.content.media).is_public, 0);
+
+  const { id } = await world.core.media.upload(Uint8Array.from([0xff, 0xd8, 0xff, 9]), { mime: 'image/jpeg', filename: 'a.jpg' });
+  const uploads = () => meta.requests.filter((r) => r.path === '/111/media').length;
+  for (let i = 0; i < 2; i++) await world.api('POST', `/conversations/${message.conversationId}/messages`, { message: { type: 'image', media: id } });
+  assert.equal(uploads(), 1);
+  assert.match(meta.sent().at(-1).image.id, /^up/);
+});
+
+test('a refused message says why, and can be sent again', async () => {
+  const { meta, world } = await liveWorld();
+  world.core.webhook(meta.incoming({ type: 'text', text: { body: 'Hello' } }));
+  await world.pass();
+  const { conversationId } = world.last(from(world));
+  meta.refuse = { code: 130429, message: '(#130429) Rate limit hit' };
+  const failed = await world.api('POST', `/conversations/${conversationId}/messages`, { message: { type: 'text', text: 'One moment' } });
+  assert.equal(failed.status, 'failed');
+  assert.equal(failed.error.retry, true);
+  assert.ok(failed.error.message && !failed.error.message.includes('#130429'));
+  const again = await world.api('POST', `/messages/${failed.id}/retry`);
+  assert.equal(again.status, 'accepted');
+  world.core.webhook(meta.status(again.wamid, 'failed', { errors: [{ code: 131026, title: 'Message undeliverable' }] }));
+  assert.equal(world.last(from(world)).status, 'failed');
+});
+
+test('practice customers never receive real messages', async () => {
+  const { meta, world } = await liveWorld();
+  const before = meta.sent().length;
+  const chat = world.core.conversations.ensure(world.customer.id);
+  await assert.rejects(world.api('POST', `/conversations/${chat.id}/messages`, { message: { type: 'text', text: 'Hi' } }), { code: 'practice_only' });
+  await assert.rejects(world.api('GET', '/practice/customers'), { status: 409 });
+  assert.equal(meta.sent().length, before);
+});
+
+test('starter templates are sent for approval and used once Meta approves them', async () => {
+  const { meta, world } = await liveWorld();
+  assert.ok((await world.api('GET', '/templates')).every((t) => t.status === 'draft'));
+  const result = await world.api('POST', '/templates/submit');
+  assert.deepEqual(result.failed, []);
+  assert.equal(result.sent, 14);
+  const confirmed = meta.templates.find((t) => t.name === 'order_confirmed');
+  assert.equal(confirmed.parameter_format, 'NAMED');
+  assert.match(confirmed.components.find((c) => c.type === 'BUTTONS').buttons[0].url, /^https:\/\/shop\.example\/shop\/order\/\{\{1\}\}$/);
+  assert.ok(!JSON.stringify(meta.templates).includes('{base}'));
+  world.core.webhook({ object: 'whatsapp_business_account', entry: [{ id: '222', changes: [{ field: 'message_template_status_update', value: { event: 'REJECTED', message_template_id: confirmed.id, message_template_name: 'order_confirmed', message_template_language: 'en', reason: 'INVALID_FORMAT' } }] }] });
+  const listed = (await world.api('GET', '/templates')).find((t) => t.name === 'order_confirmed');
+  assert.deepEqual([listed.status, listed.reason], ['REJECTED', 'INVALID_FORMAT']);
+  meta.templates.forEach((t) => (t.status = 'APPROVED'));
+  await world.api('POST', '/templates/sync');
+  assert.ok((await world.api('GET', '/templates')).every((t) => t.status === 'APPROVED'));
+});
+
+test('a broadcast slows down when WhatsApp asks, and stops on a serious problem', async () => {
+  const { meta, world } = await liveWorld();
+  await world.api('POST', '/templates/submit');
+  meta.templates.forEach((t) => (t.status = 'APPROVED'));
+  await world.api('POST', '/templates/sync');
+  await world.api('POST', '/contacts/import', { agreed: true, rows: [{ name: 'Asha', phone: '9811100001' }, { name: 'Ben', phone: '9811100002' }, { name: 'US person', phone: '+1 212 555 0123' }] });
+  const template = (await world.api('GET', '/templates')).find((t) => t.name === 'special_offer');
+  const start = () => world.api('POST', '/campaigns', { templateId: template.id, audience: { type: 'everyone' }, variables: { name: '{name}', offer: '10% off', code: 'WELCOME10' } });
+  const first = await start();
+  assert.equal(first.results.total, 2, 'WhatsApp does not deliver offers to US numbers');
+  meta.refuse = { code: 130429, message: 'Rate limit hit' };
+  await world.core.tick();
+  assert.equal((await world.api('GET', `/campaigns/${first.id}`)).results.waiting, 1);
+  await world.core.tick();
+  assert.equal((await world.api('GET', `/campaigns/${first.id}`)).results.sent, 2);
+  const templateMessage = meta.sent().at(-1).template;
+  assert.equal(templateMessage.components.find((c) => c.type === 'body').parameters[0].parameter_name, 'name');
+
+  const second = await start();
+  meta.refuse = { code: 131042, message: 'Business eligibility payment issue' };
+  await world.core.tick();
+  const stopped = await world.api('GET', `/campaigns/${second.id}`);
+  assert.equal(stopped.status, 'stopped');
+  assert.match(stopped.recipients.map((r) => r.reason).join(' '), /payment/i);
+});
+
+test('blocking works on WhatsApp too, and a blocked person’s messages are quiet', async () => {
+  const { meta, world } = await liveWorld();
+  world.core.webhook(meta.incoming({ type: 'text', text: { body: 'Hello' } }));
+  await world.pass();
+  await world.api('POST', `/contacts/${from(world).id}/block`, { blocked: true });
+  const request = meta.requests.find((r) => r.path === '/111/block_users');
+  assert.deepEqual(request.body.block_users, [{ user: '919811122233' }]);
+  const before = meta.sent().length;
+  world.core.webhook(meta.incoming({ type: 'text', text: { body: 'Let me in' } }));
+  await world.pass();
+  assert.equal(meta.sent().length, before);
+});
+
+test('login codes are not shown in the inbox', async () => {
+  const { meta, world } = await liveWorld();
+  await world.api('POST', '/templates/submit');
+  meta.templates.forEach((t) => (t.status = 'APPROVED'));
+  await world.api('POST', '/templates/sync');
+  await world.api('PATCH', '/settings/store', { verifyPhone: true });
+  await world.visitor('POST', '/shop/code', { phone: '+91 98111 22233' });
+  const code = meta.sent().at(-1).template.components[0].parameters[0].text;
+  assert.match(code, /^\d{6}$/);
+  assert.ok(!JSON.stringify(world.thread(from(world))).includes(code));
+});
+
+test('offers switched off inside WhatsApp are respected', async () => {
+  const { meta, world } = await liveWorld();
+  world.core.webhook(meta.incoming({ type: 'text', text: { body: 'START' } }));
+  await world.pass();
+  assert.equal(from(world).marketing_opt_in, 1);
+  world.core.webhook({
+    object: 'whatsapp_business_account',
+    entry: [{ id: '222', changes: [{ field: 'user_preferences', value: { messaging_product: 'whatsapp', metadata: { phone_number_id: '111' }, contacts: [{ profile: { name: 'Real Customer' }, wa_id: '919811122233' }], user_preferences: [{ wa_id: '919811122233', detail: 'User requested to stop marketing messages', category: 'marketing_messages', value: 'stop', timestamp: 1798093800 }] } }] }],
+  });
+  assert.equal(from(world).marketing_opt_in, 0);
+});
