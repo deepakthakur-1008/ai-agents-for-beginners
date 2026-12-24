@@ -1,3 +1,4 @@
+import { MODELS } from '../ai/claude.js';
 import { COUNTRIES, country, normalizePhone } from '../lib/places.js';
 import { currencyDigits, isCurrency } from '../lib/money.js';
 import { WEEKDAYS, isTimezone } from '../lib/time.js';
@@ -90,6 +91,18 @@ const DEFAULTS = {
       keepDays: 90,
     },
   },
+  ai: {
+    key: '',
+    mode: 'off', // 'suggest' writes replies for the team to send, 'answer' sends them by itself
+    when: 'always', // or 'closed', outside opening hours, or 'late', when nobody answered in time
+    wait: 10, // minutes
+    model: MODELS[0].id,
+    introduction: 'I am the automatic assistant of {store}. Write “person” at any time to reach our team.',
+    person: '', // what only a person may answer
+    style: '',
+    history: true, // look up how the team answered other customers
+    monthly: 20, // US dollars
+  },
   inbox: { readReceipts: true },
   // Prices per message, and for calls per minute.
   costs: { currency: '', marketing: null, utility: null, authentication: null, service: null, calls: null },
@@ -98,6 +111,7 @@ const DEFAULTS = {
 const SECRETS = {
   whatsapp: ['accessToken', 'appSecret', 'pin', 'verifyToken'],
   payments: ['razorpay.keySecret', 'razorpay.webhookSecret', 'stripe.secretKey', 'stripe.webhookSecret'],
+  ai: ['key'],
 };
 
 // List prices per message for customers in that country. Shown as estimates and editable in Settings.
@@ -241,6 +255,26 @@ export function settingsService({ db, secrets, emit }) {
       if (input.cart && 'minutes' in input.cart) input.cart.minutes = Math.min(1380, Math.max(15, Math.round(Number(input.cart.minutes) || 60)));
       if (input.review && 'hours' in input.review) input.review.hours = Math.min(720, Math.max(1, Math.round(Number(input.review.hours) || 48)));
       return input;
+    },
+    ai({ key, ...input }) {
+      // The key is not typed here. Connecting saves it, after trying it.
+      const next = merge(structuredClone(get('ai')), input);
+      if (!['off', 'suggest', 'answer'].includes(next.mode)) fail('Choose what the AI does.');
+      if (!['always', 'closed', 'late'].includes(next.when)) fail('Choose when the AI answers.');
+      if (!MODELS.some((model) => model.id === next.model)) fail('Choose a model from the list.');
+      if (next.mode !== 'off' && !next.key) fail('Connect the AI first.');
+      Object.assign(next, {
+        wait: Math.round(Number(next.wait)),
+        monthly: Math.round(Number(next.monthly) * 100) / 100,
+        introduction: oneLine(next.introduction, 300),
+        person: clean(next.person, 2000),
+        style: clean(next.style, 600),
+        history: Boolean(next.history),
+      });
+      if (!(next.wait >= 1 && next.wait <= 720)) fail('Choose a time between 1 minute and 12 hours.');
+      if (!(next.monthly >= 1 && next.monthly <= 100_000)) fail('Set a limit of at least $1 per month.');
+      if (next.mode === 'answer' && !next.introduction) fail('Write how the AI introduces itself. Customers should know that they are not talking to a person.');
+      return next;
     },
     inbox: (input) => input,
     costs(input) {

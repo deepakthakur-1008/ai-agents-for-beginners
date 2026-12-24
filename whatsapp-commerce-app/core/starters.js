@@ -195,12 +195,12 @@ export const STARTER_TEMPLATES = [
 
 export const STARTER_REPLIES = [
   ['thanks', 'Thank you for your message. How can we help?'],
-  ['delivery', 'We usually deliver within 3 to 5 days. You will get a message here when your order is on its way.'],
-  ['returns', 'You can return any item within 7 days. Please send us your order number and a photo.'],
+  ['delivery', 'You will get a message here as soon as your order is on its way.'],
+  ['returns', 'Please send us your order number and a photo, and we will help you with it.'],
   ['bye', 'Glad we could help. Have a lovely day.'],
 ];
 
+/** An example that is true for every shop. How long delivery takes or how returns work is for the owner to say. */
 export const STARTER_RULES = [
-  { keywords: ['delivery time', 'how long', 'when will'], reply: 'We usually deliver within 3 to 5 days, and we message you here at each step.' },
-  { keywords: ['return', 'refund', 'exchange'], reply: 'You can return any item within 7 days. Send us your order number and a photo, and we will arrange it.' },
+  { keywords: ['return', 'refund', 'exchange'], reply: 'Please send us your order number and a photo of the item, and someone from our team will help you with it.', person: true },
 ];

@@ -5,6 +5,16 @@ import { clean, clip, fail, isHttpUrl, newId, newToken, notFound, oneLine, parse
 
 export const STATUSES = ['new', 'confirmed', 'packed', 'shipped', 'delivered', 'cancelled'];
 
+/** How a customer is told where their order is: "Your order is ..." */
+export const STATUS_TEXT = {
+  new: 'waiting for payment',
+  confirmed: 'confirmed, we are packing it',
+  packed: 'packed and ready to send',
+  shipped: 'on its way',
+  delivered: 'delivered',
+  cancelled: 'cancelled',
+};
+
 const UPDATE_TEXT = {
   placed: ({ order, name, total, method }) =>
     method === 'cod'

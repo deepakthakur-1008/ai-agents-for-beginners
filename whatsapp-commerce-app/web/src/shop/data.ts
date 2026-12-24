@@ -24,6 +24,8 @@ export interface ShopInfo {
   payments: { id: string; label: string; hint: string }[];
   /** How long recordings of calls are kept, if any are made. */
   recordsCalls: { days: number } | false;
+  /** An AI helps to answer, so it reads the chats. */
+  usesAi: boolean;
   /** The shop is not open yet, so nothing that happens here is real. */
   practice: boolean;
   paused: boolean;

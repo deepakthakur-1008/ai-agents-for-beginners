@@ -43,6 +43,8 @@ export interface Conversation {
   assignedTo: Id | null;
   botPausedUntil: number | null;
   windowEndsAt: number | null;
+  /** When the AI is going to answer, if no person does. */
+  aiAt: number | null;
   freeUntil: number | null;
   ad: { headline?: string; body?: string; source_url?: string; source_type?: string } | null;
 }
@@ -92,7 +94,11 @@ export interface Content {
   about?: string;
   country?: string;
   values?: Record<string, string>;
+  /** What an answer by the AI rests on. */
+  basis?: Basis[];
 }
+
+export interface Basis { title: string; chat?: Id }
 
 export interface Message {
   id: Id;
@@ -115,6 +121,24 @@ export interface Message {
   readAt: number | null;
   contact?: string;
 }
+
+/** A reply the AI wrote for the team to send. */
+export interface Suggestion {
+  /** The message it was written after. Once the chat goes on, it is out of date. */
+  after: string;
+  /** What someone had typed, if it was used for the reply. */
+  draft: string;
+  action: 'answer' | 'small_talk' | 'hand_over' | 'no_reply';
+  reply: string;
+  basis: Basis[];
+  /** What to check or decide before sending. */
+  note: string;
+  products: Pick<Product, 'id' | 'name' | 'image'>[];
+}
+
+/** Something the owner wrote down for the AI, or a file it reads. */
+export interface Policy { id: Id; title: string; text: string; state: 'ready' | 'reading' | 'check' | 'failed'; updatedAt: number }
+export interface SavedAnswer { id: Id; question: string; answer: string; status: 'new' | 'approved'; practice: boolean }
 
 export interface Product {
   id: Id;
@@ -258,7 +282,7 @@ export interface Coupon {
   label: string;
 }
 
-export interface Rule { id: Id; keywords: string[]; reply: string; menuLabel: string; enabled: boolean; used: number }
+export interface Rule { id: Id; keywords: string[]; reply: string; menuLabel: string; person: boolean; enabled: boolean; used: number }
 export interface QuickReply { id: Id; shortcut: string; text: string }
 export interface Person { id: Id; name: string; email: string; role: 'owner' | 'agent'; active: boolean }
 
@@ -345,6 +369,20 @@ export interface Settings {
     orders: Record<'enabled' | 'placed' | 'paid' | 'packed' | 'shipped' | 'delivered' | 'cancelled', boolean>;
     cart: { enabled: boolean; minutes: number; coupon: string };
     review: { enabled: boolean; hours: number };
+  };
+  ai: {
+    key: boolean;
+    mode: 'off' | 'suggest' | 'answer';
+    when: 'always' | 'closed' | 'late';
+    /** Minutes to wait for a person first. */
+    wait: number;
+    model: string;
+    introduction: string;
+    person: string;
+    style: string;
+    history: boolean;
+    /** The most it may cost a month, in US dollars. */
+    monthly: number;
   };
   inbox: { readReceipts: boolean };
   costs: { currency: string; marketing: number | null; utility: number | null; authentication: number | null; service: number | null; calls: number | null };

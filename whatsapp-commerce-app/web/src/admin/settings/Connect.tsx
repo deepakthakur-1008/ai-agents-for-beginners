@@ -1,17 +1,15 @@
-import { Check, ChevronDown, CircleAlert, CircleCheck, CircleDashed, ExternalLink, PlugZap, TriangleAlert, type LucideIcon } from 'lucide-react';
+import { Check, ChevronDown, CircleAlert, CircleCheck, CircleDashed, PlugZap, TriangleAlert, type LucideIcon } from 'lucide-react';
 import { useState, type ReactNode } from 'react';
 import { Link } from 'wouter';
 import { post } from '../../lib/api';
 import { dateTime } from '../../lib/format';
 import { useStored } from '../../lib/hooks';
-import { Button, CheckBox, Field, Input, ask, cx, toast, useAction } from '../../ui/kit';
+import { Button, CheckBox, Field, Input, Out, ask, cx, toast, useAction } from '../../ui/kit';
 import { useMe, useProducts, useSettings } from '../data';
 import { CopyLine, SecretInput } from './Payments';
 import { Panel } from './section';
 
 interface Step { id: string; title: string; state: 'done' | 'warning' | 'failed' | 'waiting'; note?: string; technical?: string }
-
-const Out = ({ href, children }: { href: string; children: ReactNode }) => <a className="out" href={href} target="_blank" rel="noopener noreferrer">{children}<ExternalLink aria-hidden /></a>;
 
 export function ConnectSettings() {
   const { connected } = useMe();

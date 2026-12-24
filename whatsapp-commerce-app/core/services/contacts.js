@@ -78,10 +78,10 @@ export function contactService(core) {
         db.run('UPDATE messages SET conversation_id = ? WHERE conversation_id = ?', to.id, from.id);
         db.run('UPDATE calls SET conversation_id = ? WHERE conversation_id = ?', to.id, from.id);
         db.run(
-          `UPDATE conversations SET unread = unread + ?, last_inbound_at = max(coalesce(last_inbound_at, 0), ?),
+          `UPDATE conversations SET unread = unread + ?, needs_human = max(needs_human, ?), last_inbound_at = max(coalesce(last_inbound_at, 0), ?),
              last_message_at = max(coalesce(last_message_at, 0), ?),
              last_message_id = (SELECT id FROM messages WHERE conversation_id = ? ORDER BY created_at DESC LIMIT 1) WHERE id = ?`,
-          from.unread, from.last_inbound_at ?? 0, from.last_message_at ?? 0, to.id, to.id,
+          from.unread, from.needs_human || Boolean(from.ai_plan), from.last_inbound_at ?? 0, from.last_message_at ?? 0, to.id, to.id,
         );
       } else if (from) {
         db.run('UPDATE conversations SET contact_id = ? WHERE id = ?', keep.id, from.id);

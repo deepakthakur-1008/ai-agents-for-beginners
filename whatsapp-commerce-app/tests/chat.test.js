@@ -109,6 +109,24 @@ test('keyword replies match whole words and can appear in the menu', async () =>
   assert.equal(world.last().direction, 'in');
 });
 
+test('a keyword reply can be the start of what a person goes on with', async () => {
+  const world = await createWorld();
+  const chat = () => world.api('GET', `/conversations/${world.core.conversations.ensure(world.customer.id).id}`);
+  await world.says('Hi');
+  assert.match((await world.says('I want to return a mug')).content.text, /send us your order number and a photo/);
+  assert.equal((await chat()).needsHuman, true, 'the team sees that someone is waiting');
+  await world.says('Where is my order?');
+  assert.equal(world.last().direction, 'in', 'nothing automatic comes in between');
+
+  const [rule] = await world.api('GET', '/rules');
+  await world.api('PATCH', `/rules/${rule.id}`, { ...rule, person: false });
+  await world.api('POST', `/conversations/${world.last().conversationId}/messages`, { message: { type: 'text', text: 'All done!' } });
+  await world.pass(2 * HOUR);
+  assert.equal((await chat()).needsHuman, false);
+  assert.match((await world.says('A refund, please')).content.text, /send us your order number/);
+  assert.equal((await chat()).needsHuman, false);
+});
+
 test('outside opening hours the customer hears when the shop opens, once', async () => {
   const world = await createWorld();
   await world.api('PATCH', '/settings/hours', { enabled: true });

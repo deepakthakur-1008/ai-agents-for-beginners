@@ -92,6 +92,17 @@ test('the recording of a call can be sent by the team only', async () => {
   assert.equal((await call(`/media/${recording}`, { as: null })).status, 401);
 });
 
+test('only the owner can add a file to what the AI knows', async () => {
+  const send = (as) => call('/api/ai/policies/file?filename=Returns.txt', { method: 'POST', body: new TextEncoder().encode('Within 14 days.'), headers: { 'content-type': 'text/plain' }, as });
+  assert.equal((await send(null)).status, 401);
+  await call('/api/team', { method: 'POST', body: { name: 'Tara', email: 'tara@shop.example', password: 'battery staple' } });
+  const signedIn = await call('/api/login', { method: 'POST', body: { email: 'tara@shop.example', password: 'battery staple' }, as: null });
+  assert.equal((await send(signedIn.headers.get('set-cookie').split(';')[0])).status, 403);
+  const { status, data } = await send();
+  assert.equal(status, 200);
+  assert.deepEqual([data.title, data.text, data.state], ['Returns', 'Within 14 days.', 'ready']);
+});
+
 test('secrets are encrypted on disk', async () => {
   await call('/api/connection', { method: 'POST', body: { phoneNumberId: '111', wabaId: '222', appId: '333', accessToken: 'EAAtoken', appSecret: 'shhh' } });
   const saved = app.core.db.get("SELECT value FROM settings WHERE key = 'whatsapp'").value;

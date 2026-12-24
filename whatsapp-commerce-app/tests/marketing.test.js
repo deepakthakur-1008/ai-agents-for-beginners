@@ -20,10 +20,15 @@ test('a broadcast reaches only people who agreed, with their own name filled in'
   const done = await world.api('GET', `/campaigns/${campaign.id}`);
   assert.equal(done.status, 'done');
   assert.equal(done.results.delivered, agreed);
-  assert.ok(done.results.read > 0 && done.results.read < agreed);
   assert.equal(done.recipients.length, agreed);
   const { contacts } = await world.api('GET', '/contacts?filter=marketing');
   const someone = world.core.contacts.row(contacts[0].id);
+  // Which practice customers look at it is left to chance, so this one opens the chat.
+  world.core.practice.read(someone);
+  await world.pass(1000);
+  const seen = world.core.db.get("SELECT count(*) AS n FROM messages WHERE campaign_id = ? AND status = 'read'", campaign.id).n;
+  assert.ok(seen > 0);
+  assert.equal((await world.api('GET', `/campaigns/${campaign.id}`)).results.read, seen);
   assert.match(world.last(someone).content.text, new RegExp(`Hi ${contacts[0].name.split(' ')[0]}`));
 });
 

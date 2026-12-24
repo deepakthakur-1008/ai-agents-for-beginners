@@ -45,6 +45,7 @@ export function conversationService({ db, now, emit, contacts, settings, api, me
       archived: Boolean(conversation.archived),
       muted: Boolean(conversation.muted),
       needsHuman: Boolean(conversation.needs_human),
+      aiAt: parseJson(conversation.ai_plan)?.at ?? null,
       assignedTo: conversation.assigned_to,
       botPausedUntil: conversation.bot_paused_until > now() ? conversation.bot_paused_until : null,
       windowEndsAt: windowEnd(conversation) || null,
@@ -62,12 +63,16 @@ export function conversationService({ db, now, emit, contacts, settings, api, me
     db.run('UPDATE conversations SET last_message_id = ?, last_message_at = coalesce(?, last_message_at) WHERE id = ?', last?.id ?? null, last?.created_at ?? null, id);
   }
 
-  /** A person answered, so nobody is waiting any more, and the automatic replies stay out of it for a while. */
+  /**
+   * A person answered, so nobody is waiting any more, and the automatic replies stay out of it for an hour.
+   * That also ends a longer wait for a person, but not the switch that turns them off in this chat.
+   */
   function takeOver(id, at = now()) {
-    db.run(
-      'UPDATE conversations SET last_agent_at = ?, needs_human = 0, unread = 0, bot_paused_until = max(coalesce(bot_paused_until, 0), ?) WHERE id = ?',
-      at, at + HOUR, id,
-    );
+    const { last_inbound_at: written, last_agent_at: before, bot_paused_until: pause } = row(id);
+    const latest = Math.max(before ?? 0, at);
+    const late = written > at; // news from the phone that comes in after the customer wrote again
+    db.run('UPDATE conversations SET last_agent_at = ?, bot_paused_until = ? WHERE id = ?', latest, late || pause > at + DAY ? Math.max(pause ?? 0, latest + HOUR) : latest + HOUR, id);
+    if (!late) db.run('UPDATE conversations SET needs_human = 0, unread = 0, ai_plan = NULL WHERE id = ?', id);
   }
 
   /** Photos, voice messages, documents and call recordings that belong to these chats. */
@@ -153,6 +158,8 @@ export function conversationService({ db, now, emit, contacts, settings, api, me
       if ('botPaused' in input) {
         db.run('UPDATE conversations SET bot_paused_until = ? WHERE id = ?', input.botPaused ? now() + 365 * DAY : null, id);
       }
+      // Settled, or none of its business any more.
+      if (input.needsHuman === false || input.botPaused) db.run('UPDATE conversations SET ai_plan = NULL WHERE id = ?', id);
       if ('unread' in input) db.run('UPDATE conversations SET unread = ? WHERE id = ?', input.unread ? 1 : 0, id);
       changed(id);
       return view(row(id));
@@ -198,7 +205,7 @@ export function conversationService({ db, now, emit, contacts, settings, api, me
         db.run('DELETE FROM messages WHERE conversation_id = ?', id);
         db.run('DELETE FROM calls WHERE conversation_id = ?', id);
         db.run(
-          'UPDATE conversations SET last_message_id = NULL, last_message_at = NULL, unread = 0, needs_human = 0, flow = NULL WHERE id = ?',
+          'UPDATE conversations SET last_message_id = NULL, last_message_at = NULL, unread = 0, needs_human = 0, flow = NULL, ai_plan = NULL, suggestion = NULL WHERE id = ?',
           id,
         );
       });

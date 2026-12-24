@@ -1,6 +1,6 @@
 import { COUNTRIES, formatPhone, normalizePhone } from './lib/places.js';
 import { createRouter } from './lib/router.js';
-import { fail, newId, notFound, oneLine } from './lib/util.js';
+import { clean, fail, newId, notFound, oneLine } from './lib/util.js';
 import { clearPractice, forgetSampleTexts, loadSample, preparePractice, sampleTexts } from './sample.js';
 import { STARTER_REPLIES, STARTER_RULES } from './starters.js';
 
@@ -9,7 +9,7 @@ const pick = (object, keys) => Object.fromEntries(keys.map((key) => [key, object
 export function createRoutes(core) {
   const {
     db, settings, contacts, conversations, messages, templates, products, carts, orders, payments,
-    campaigns, bot, automations, codes, calls, reports, users, connection, profile, alerts, practice, practising, chatLink, callLink, api, emit,
+    campaigns, bot, ai, automations, codes, calls, reports, users, connection, profile, alerts, practice, practising, chatLink, callLink, api, emit,
   } = core;
 
   const isPractice = () => api().mode === 'demo';
@@ -44,6 +44,7 @@ export function createRoutes(core) {
       categories: products.categories(),
       payments: payments.methods(),
       recordsCalls: settings.get('calls').enabled && settings.get('calls').recording.when !== 'never' && { days: settings.get('calls').recording.keepDays },
+      usesAi: Boolean(settings.get('ai').key) && settings.get('ai').mode !== 'off',
       practice: practising(),
       paused: store.status === 'paused',
       chat: chatLink(),
@@ -207,14 +208,18 @@ export function createRoutes(core) {
     ['PATCH', '/conversations/:id', 'staff', ({ params, body }) => conversations.update(params.id, body)],
     ['DELETE', '/conversations/:id', 'staff', ({ params }) => conversations.remove(params.id)],
     ['POST', '/conversations/:id/read', 'staff', ({ params }) => conversations.markRead(params.id)],
-    ['POST', '/conversations/:id/typing', 'staff', ({ params }) => conversations.showTyping(params.id)],
+    ['POST', '/conversations/:id/typing', 'staff', ({ params }) => {
+      ai.hold(params.id);
+      return conversations.showTyping(params.id);
+    }],
+    ['POST', '/conversations/:id/suggest', 'staff', ({ params, body }) => ai.suggest(params.id, body)],
     ['GET', '/conversations/:id/messages', 'staff', ({ params, query }) => messages.list(params.id, query)],
     ['GET', '/conversations/:id/shared', 'staff', ({ params }) => messages.shared(params.id)],
     ['POST', '/conversations/:id/messages', 'staff', ({ params, body, user }) => messages.reply(params.id, compose(body.message), { user, replyTo: body.replyTo })],
     ['POST', '/conversations/:id/template', 'staff', ({ params, body, user }) =>
       messages.reply(params.id, templates.message(templates.row(body.templateId), body.values, { headerMedia: body.headerMedia }), { user })],
     ['POST', '/conversations/:id/products', 'staff', ({ params, body, user }) =>
-      messages.reply(params.id, shareProducts(body, isRehearsal(conversations.row(params.id).contact_id)), { user })],
+      messages.reply(params.id, shareProducts(body, isRehearsal(conversations.row(params.id).contact_id)), { user, replyTo: body.replyTo })],
     ['POST', '/conversations/:id/orders', 'staff', async ({ params, body, user }) => {
       const contact = contacts.row(conversations.row(params.id).contact_id);
       const order = await orders.create({ ...body, contactId: contact.id, source: 'created by you', by: user.id, practice: isRehearsal(contact.id) });
@@ -268,7 +273,7 @@ export function createRoutes(core) {
     return message;
   }
 
-  function shareProducts({ ids = [], native = false }, rehearsal) {
+  function shareProducts({ ids = [], native = false, text = '' }, rehearsal) {
     const rows = ids.slice(0, 10).map((id) => products.row(id));
     if (!rows.length) fail('Choose a product.');
     if (!rows.every((row) => products.isForSale(row, rehearsal))) fail('This customer cannot buy one of these products. It is hidden, or a sample for practising.');
@@ -277,7 +282,10 @@ export function createRoutes(core) {
       if (list.length === 1) return { type: 'product', sku: list[0].sku };
       return { type: 'products', header: { type: 'text', text: 'Our picks for you' }, text: 'Tap to see details and add to your cart.', sections: [{ title: 'Products', skus: list.map((p) => p.sku) }] };
     }
-    return bot.productsMessage(list, 'Here are some products you may like. Tap “Buy now” to add one to your cart.');
+    const words = clean(text, 5000);
+    if (words.length > 800) fail('Next to products, a message can have up to 800 characters.');
+    if (words && list.length === 1) return bot.productMessage(list[0], words);
+    return bot.productsMessage(list, words || 'Here are some products you may like. Tap “Buy now” to add one to your cart.');
   }
 
   const people = [
@@ -353,6 +361,18 @@ export function createRoutes(core) {
     ['PATCH', '/rules/:id', 'staff', ({ params, body }) => automations.updateRule(params.id, body)],
     ['DELETE', '/rules/:id', 'staff', ({ params }) => automations.removeRule(params.id)],
     ['POST', '/automations/try', 'staff', ({ body }) => tryAutomation(body.kind)],
+    ['GET', '/ai', 'staff', () => ai.overview()],
+    ['POST', '/ai/connect', 'owner', ({ body }) => ai.connect(body.key), [20, 15]],
+    ['POST', '/ai/check', 'owner', () => ai.check()],
+    ['DELETE', '/ai/connect', 'owner', () => ai.disconnect()],
+    ['POST', '/ai/policies', 'owner', ({ body }) => ai.policies.save(body)],
+    ['PUT', '/ai/policies/:id', 'owner', ({ params, body }) => ai.policies.save(body, params.id)],
+    ['DELETE', '/ai/policies/:id', 'owner', ({ params }) => ai.policies.remove(params.id)],
+    ['POST', '/ai/answers', 'staff', ({ body, user }) => ai.answers.save(body, user)],
+    ['PUT', '/ai/answers/:id', 'owner', ({ params, body, user }) => ai.answers.save(body, user, params.id)],
+    ['DELETE', '/ai/answers/:id', 'owner', ({ params }) => ai.answers.remove(params.id)],
+    ['POST', '/ai/learn', 'owner', () => ai.learn()],
+    ['POST', '/ai/try', 'staff', ({ body }) => ai.tryOut(body.question)],
   ];
 
   /** Shows an automatic message on the practice phone right away. */
@@ -371,7 +391,7 @@ export function createRoutes(core) {
     return { contactId: contact.id };
   }
 
-  const SECTIONS = ['store', 'payments', 'hours', 'calls', 'automations', 'inbox', 'costs'];
+  const SECTIONS = ['store', 'payments', 'hours', 'calls', 'automations', 'ai', 'inbox', 'costs'];
   async function changeSettings(section, input) {
     if (!SECTIONS.includes(section)) notFound('That setting');
     if (section === 'calls') return calls.update(input);

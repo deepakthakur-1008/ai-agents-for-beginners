@@ -36,21 +36,36 @@ const MIGRATIONS = [
     unread INTEGER NOT NULL DEFAULT 0, pinned INTEGER NOT NULL DEFAULT 0, archived INTEGER NOT NULL DEFAULT 0,
     muted INTEGER NOT NULL DEFAULT 0, needs_human INTEGER NOT NULL DEFAULT 0, assigned_to TEXT,
     bot_paused_until INTEGER, flow TEXT, referral TEXT, free_until INTEGER, away_sent_at INTEGER,
+    ai_plan TEXT, -- when the AI will answer, while a question is open
+    suggestion TEXT, -- the reply the AI thought of last, and the message it answers
     created_at INTEGER NOT NULL
   );
   CREATE INDEX conversations_recent ON conversations(archived, pinned DESC, last_message_at DESC);
 
   CREATE TABLE messages (
-    id TEXT PRIMARY KEY, conversation_id TEXT NOT NULL REFERENCES conversations(id) ON DELETE CASCADE,
+    seq INTEGER PRIMARY KEY, id TEXT NOT NULL UNIQUE, conversation_id TEXT NOT NULL REFERENCES conversations(id) ON DELETE CASCADE,
     wamid TEXT UNIQUE, direction TEXT NOT NULL, type TEXT NOT NULL, content TEXT NOT NULL, text TEXT,
     reply_to TEXT, status TEXT, error TEXT, sent_by TEXT, campaign_id TEXT, category TEXT, billable INTEGER,
     customer_reaction TEXT, our_reaction TEXT, starred INTEGER NOT NULL DEFAULT 0, hidden INTEGER NOT NULL DEFAULT 0,
     edited INTEGER NOT NULL DEFAULT 0, revoked INTEGER NOT NULL DEFAULT 0,
+    studied INTEGER NOT NULL DEFAULT 0, -- the AI has looked at this answer for something to learn
     created_at INTEGER NOT NULL, sent_at INTEGER, delivered_at INTEGER, read_at INTEGER
   );
   CREATE INDEX messages_thread ON messages(conversation_id, created_at);
   CREATE INDEX messages_time ON messages(created_at);
   CREATE INDEX messages_campaign ON messages(campaign_id) WHERE campaign_id IS NOT NULL;
+  -- The words of every message, to find how a question was answered before. Signs above and below letters belong to a word, as in Hindi.
+  CREATE VIRTUAL TABLE message_words USING fts5(text, content = 'messages', content_rowid = 'seq', tokenize = "porter unicode61 remove_diacritics 2 categories 'L* N* Co M*'");
+  CREATE TRIGGER message_words_added AFTER INSERT ON messages BEGIN
+    INSERT INTO message_words (rowid, text) VALUES (new.seq, new.text);
+  END;
+  CREATE TRIGGER message_words_removed AFTER DELETE ON messages BEGIN
+    INSERT INTO message_words (message_words, rowid, text) VALUES ('delete', old.seq, old.text);
+  END;
+  CREATE TRIGGER message_words_changed AFTER UPDATE OF text ON messages BEGIN
+    INSERT INTO message_words (message_words, rowid, text) VALUES ('delete', old.seq, old.text);
+    INSERT INTO message_words (rowid, text) VALUES (new.seq, new.text);
+  END;
   -- A delivery receipt can arrive before we have saved the message ID it belongs to.
   CREATE TABLE early_statuses (wamid TEXT NOT NULL, event TEXT NOT NULL, received_at INTEGER NOT NULL);
 
@@ -65,8 +80,26 @@ const MIGRATIONS = [
   CREATE TABLE rules (
     id TEXT PRIMARY KEY, keywords TEXT NOT NULL, reply TEXT NOT NULL,
     menu_label TEXT, -- also offered as a choice in the chat menu
+    person INTEGER NOT NULL DEFAULT 0, -- the reply is only the start, someone from the team goes on
     enabled INTEGER NOT NULL DEFAULT 1, used INTEGER NOT NULL DEFAULT 0, created_at INTEGER NOT NULL
   );
+
+  -- What the AI goes by: the shop's policy, and answers that the owner approved.
+  CREATE TABLE policies (
+    id TEXT PRIMARY KEY, title TEXT NOT NULL, text TEXT NOT NULL,
+    state TEXT NOT NULL DEFAULT 'ready', -- 'reading' a file, 'check' until the owner has looked at what was read, or 'failed'
+    created_at INTEGER NOT NULL, updated_at INTEGER NOT NULL
+  );
+  CREATE TABLE answers (
+    id TEXT PRIMARY KEY, question TEXT NOT NULL, answer TEXT NOT NULL,
+    status TEXT NOT NULL, -- 'new', 'approved' or 'dismissed'
+    demo INTEGER NOT NULL DEFAULT 0, created_at INTEGER NOT NULL, updated_at INTEGER NOT NULL
+  );
+  CREATE TABLE ai_use (
+    id TEXT PRIMARY KEY, kind TEXT NOT NULL, outcome TEXT NOT NULL, conversation_id TEXT,
+    model TEXT, cost REAL NOT NULL DEFAULT 0, created_at INTEGER NOT NULL -- cost in US dollars
+  );
+  CREATE INDEX ai_use_time ON ai_use(created_at);
 
   CREATE TABLE products (
     id TEXT PRIMARY KEY, sku TEXT NOT NULL UNIQUE COLLATE NOCASE, slug TEXT NOT NULL UNIQUE,

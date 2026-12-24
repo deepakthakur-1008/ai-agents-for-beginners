@@ -385,7 +385,7 @@ export function messageService({ db, now, emit, api, contacts, conversations, me
       if (!['text', 'image', 'video', 'audio', 'document', 'sticker', 'location', 'contacts'].includes(message.type)) {
         fail('Only texts, photos, videos, files, locations and contacts can be forwarded.');
       }
-      const { forwarded, about, metaId, fileError, animated, ...clear } = content;
+      const { forwarded, about, metaId, fileError, animated, basis, introduction, ...clear } = content;
       const results = [];
       for (const conversationId of conversationIds.slice(0, 5)) {
         // One chat that cannot take it should not keep it from the others.

@@ -1,27 +1,31 @@
 /** Automatic replies. At most one answer to each customer message, because every message costs money. */
 import { isOpenAt, nextOpening, HOUR, MINUTE } from '../lib/time.js';
 import { clip, fill, oneLine, parseJson } from '../lib/util.js';
+import { STATUS_TEXT } from './orders.js';
 
 const STOP_WORDS = /^(stop|stop all|stop offers|stop promotions|unsubscribe|opt out|optout|no more offers)$/i;
 const START_WORDS = /^(start|start offers|subscribe|opt in|optin|unstop)$/i;
-const MENU_WORDS = /^\/?(hi+|hii+|hello+|hey+|hlo|menu|help|options|start again|good (morning|afternoon|evening)|namaste|namaskar|hola|salam|assalamu? alaikum|ol[aá]|bonjour)[\s!.]*$/i;
+const MENU_WORDS = /^\/?(hi+|hello+|hey+|hlo|menu|help|options|start again|good (morning|afternoon|evening)|namaste|namaskar|hola|salam|assalamu? alaikum|ol[aá]|bonjour)( there| all| everyone| team| sir| madam| ma'?am| dear| ji)*[\s!.,]*$/i;
 const PERSON_WORDS = /\b(human|agent|real person|talk to (a |some)?(person|one|someone)|customer (care|service|support)|call me)\b/i;
-const TRACK_WORDS = /\b(track|where('s| is)? my (order|parcel|package)|order status|my orders?)\b/i;
+// "My order arrived broken" is not a question about where it is.
+const TRACK_WORDS = new RegExp(
+  [
+    '\\btrack (my|the|this|an?|our)\\b', '^track(ing)?[\\s?.!]*$', '\\btracking( number| id| link| details| info)?[\\s?.!]*$',
+    "\\bwhere('?s| is| are)? (my|the|our) (order|parcel|package|delivery)\\b", '\\b(order|parcel|delivery) status\\b',
+    '\\bstatus of (my|the|our) (order|parcel|delivery)\\b', '\\bwhen will (my|the|our) (order|parcel|package|delivery)\\b', '^my orders?[\\s?.!]*$',
+  ].join('|'),
+  'i',
+);
+const THANKS_WORDS = /^(ok(ay)?|perfect|great|super|wonderful|lovely|good|cool|nice|got it|no problem|alright)?[\s,.!]*(many )?(thanks?( you)?|thank u|thx|dhanyavaad|gracias|merci|obrigad[oa])( so much| very much| a lot)?[\s,.!\p{Extended_Pictographic}\u{fe0f}]*$/iu;
 const SHOP_WORDS = /^(shop|buy|products?|catalog(ue)?|browse|price list|prices|show me products)[\s?.!]*$/i;
 const FLOW_LIFE = 3 * HOUR;
 
 export const MENU = { products: 'Browse products', orders: 'Track my order', person: 'Talk to a person' };
 
-const STATUS_TEXT = {
-  new: 'waiting for payment',
-  confirmed: 'confirmed, we are packing it',
-  packed: 'packed and ready to send',
-  shipped: 'on its way',
-  delivered: 'delivered',
-  cancelled: 'cancelled',
-};
+/** What decide() gives back when only a person can answer. */
+const PERSON = Symbol('person');
 
-export function botService({ db, now, api, settings, contacts, conversations, messages, products, carts, orders, payments, publicUrl, log }) {
+export function botService({ db, now, api, settings, contacts, conversations, messages, products, carts, orders, payments, ai, publicUrl, log }) {
   const store = () => settings.get('store');
   // Whoever writes on the practice phone may buy the sample products. Real customers may not.
   const practice = () => api().mode === 'demo';
@@ -56,9 +60,14 @@ export function botService({ db, now, api, settings, contacts, conversations, me
     };
   }
 
-  function askPerson(conversation) {
-    db.run('UPDATE conversations SET needs_human = 1, bot_paused_until = ?, flow = NULL WHERE id = ?', now() + 12 * HOUR, conversation.id);
+  /** From here on a person answers, and the bot stays out of the way. */
+  function leaveToPerson(conversation, time = 12 * HOUR) {
+    db.run('UPDATE conversations SET needs_human = 1, bot_paused_until = ?, flow = NULL, ai_plan = NULL WHERE id = ?', now() + time, conversation.id);
     conversations.changed(conversation.id);
+  }
+
+  function askPerson(conversation, time) {
+    leaveToPerson(conversation, time);
     const { timezone } = store();
     const hours = settings.get('hours');
     return {
@@ -74,11 +83,11 @@ export function botService({ db, now, api, settings, contacts, conversations, me
   const canUseLinks = () => practice() || publicUrl().startsWith('https://');
   const price = (p) => (p.compareAt ? `${carts.money(p.price)} (was ${carts.money(p.compareAt)})` : carts.money(p.price));
 
-  /** One product: its photo with buttons. */
-  function productMessage(p) {
-    const text = [`*${p.name}*`, price(p), clip(p.description, 500)].filter(Boolean).join('\n');
+  /** One product: its photo with buttons. When something is said about it first, that takes the place of the description. */
+  function productMessage(p, lead = '') {
+    const text = [lead && `${lead}\n`, `*${p.name}*`, price(p), !lead && clip(p.description, 500)].filter(Boolean).join('\n');
     const choices = p.stock === 0 ? [['menu:products', 'See other products']] : [[`buy:${p.sku}`, 'Buy now'], ['menu:products', 'See more']];
-    return buttons(p.stock === 0 ? `${text}\n\nSold out right now.` : text, [...choices, ['menu:person', 'Ask a question']], p.image && { header: { type: 'image', media: p.image } });
+    return buttons(p.stock === 0 ? `${text}\n\nSold out right now.` : text, [...choices, [`ask:${p.sku}`, 'Ask a question']], p.image && { header: { type: 'image', media: p.image } });
   }
 
   /** Several products: a row of cards to swipe through, or a plain list when photos cannot be used. */
@@ -313,6 +322,10 @@ export function botService({ db, now, api, settings, contacts, conversations, me
         return browse(value);
       case 'buy':
         return addToCart(contact, value);
+      case 'ask': {
+        const product = products.bySku(value);
+        return product && ai.ready() ? { type: 'text', text: `What would you like to know about ${product.name}?` } : askPerson(conversation);
+      }
       case 'opt': {
         const at = value.lastIndexOf('|');
         return addToCart(contact, value.slice(0, at), value.slice(at + 1));
@@ -333,7 +346,7 @@ export function botService({ db, now, api, settings, contacts, conversations, me
       }
       case 'rule': {
         const rule = db.get('SELECT * FROM rules WHERE id = ? AND enabled = 1', value);
-        return rule && ruleReply(contact, rule);
+        return rule && ruleReply(contact, conversation, rule);
       }
       default:
         return undefined;
@@ -356,15 +369,21 @@ export function botService({ db, now, api, settings, contacts, conversations, me
 
   const plain = (text) => ` ${text.toLowerCase().replace(/[^\p{L}\p{N}\p{M}]+/gu, ' ').trim()} `;
 
-  function ruleReply(contact, rule) {
+  function ruleReply(contact, conversation, rule) {
     db.run('UPDATE rules SET used = used + 1 WHERE id = ?', rule.id);
+    if (rule.person) leaveToPerson(conversation);
     return { type: 'text', text: clip(fill(rule.reply, words(contact)), 4096) };
   }
 
-  function matchRule(contact, text) {
+  /**
+   * The AI knows these answers too, and understands more than single words. So when it is on, only a message
+   * that is nothing but a keyword gets the ready text.
+   */
+  function matchRule(contact, conversation, text) {
     const spoken = plain(text);
+    const fits = ai.ready() ? (word) => spoken === word : (word) => spoken.includes(word);
     for (const rule of db.all('SELECT * FROM rules WHERE enabled = 1 ORDER BY created_at')) {
-      if (parseJson(rule.keywords, []).some((word) => plain(word).trim() && spoken.includes(plain(word)))) return ruleReply(contact, rule);
+      if (parseJson(rule.keywords, []).some((word) => plain(word).trim() && fits(plain(word)))) return ruleReply(contact, conversation, rule);
     }
     return undefined;
   }
@@ -379,14 +398,22 @@ export function botService({ db, now, api, settings, contacts, conversations, me
     return fill(automation.text, { opens: nextOpening(hours, now(), timezone), store: store().name });
   }
 
+  /** Said when nothing fits: the menu to someone new, and at night that the shop is closed. */
+  function otherwise({ contact, conversation, first }) {
+    if (conversation.bot_paused_until > now()) return undefined;
+    const closed = away(conversation);
+    if (first && settings.get('automations').menu.enabled) return menuMessage(contact, closed);
+    return closed ? { type: 'text', text: closed } : undefined;
+  }
+
   /**
-   * Chooses the answer. Returns a message, null when the bot handled it without a message,
-   * or undefined when a person should answer.
+   * Chooses the answer. Returns a message, null when there is nothing to say, PERSON when only a person can
+   * answer, or undefined when nothing fits.
    */
   async function decide({ contact, conversation, message, first }) {
     const { content } = message;
     // "You may call me" is an answer to a person, not to the bot. A no needs no reply at all.
-    if (message.type === 'call_permission') return content.allowed ? undefined : null;
+    if (message.type === 'call_permission') return content.allowed ? PERSON : null;
     const id = message.type === 'reply' ? content.id : null;
     const text = message.type === 'text' ? content.text.trim() : message.type === 'reply' ? content.title.trim() : '';
 
@@ -432,13 +459,13 @@ export function botService({ db, now, api, settings, contacts, conversations, me
     const asked = slug ? products.bySlug(slug) : content.about ? products.bySku(content.about) : null;
     if (products.isForSale(asked, practice()) && conversation.bot_paused_until <= now()) return productMessage(products.view(asked));
 
+    // "OK, thanks" needs no answer. If the customer was waiting for one, they still are.
+    if (!first && message.type === 'text' && THANKS_WORDS.test(text)) return null;
     // From here on the replies are general, so they stay out of the way once a person has joined the chat.
     if (conversation.bot_paused_until > now()) return undefined;
-    const { menu } = settings.get('automations');
-    const closed = first || MENU_WORDS.test(text) ? away(conversation) : undefined;
-    if (menu.enabled && MENU_WORDS.test(text)) return menuMessage(contact, closed);
+    if (settings.get('automations').menu.enabled && MENU_WORDS.test(text)) return menuMessage(contact, away(conversation));
     if (text && message.type === 'text') {
-      const answer = matchRule(contact, text);
+      const answer = matchRule(contact, conversation, text);
       if (answer) return answer;
       if (PERSON_WORDS.test(text)) return askPerson(conversation);
       if (TRACK_WORDS.test(text)) return trackOrders(contact);
@@ -448,9 +475,7 @@ export function botService({ db, now, api, settings, contacts, conversations, me
         if (found.length) return productsMessage(found, 'Here is what we found.');
       }
     }
-    if (first && menu.enabled) return menuMessage(contact, closed);
-    const note = closed ?? away(conversation);
-    return note ? { type: 'text', text: note } : undefined;
+    return undefined;
   }
 
   return {
@@ -458,28 +483,33 @@ export function botService({ db, now, api, settings, contacts, conversations, me
     productMessage,
     productsMessage,
     browse,
+    askPerson,
+    otherwise,
 
     async handle({ contact, message, first }) {
-      const conversation = conversations.row(message.conversationId);
-      // Two robots talking to each other would never stop.
-      const recent = db.get("SELECT count(*) AS n FROM messages WHERE conversation_id = ? AND sent_by = 'bot' AND created_at > ?", conversation.id, now() - 5 * MINUTE).n;
       if (contact.blocked) return;
-      let answer;
+      const conversation = conversations.row(message.conversationId);
+      const chat = { contact: contacts.row(contact.id), conversation, message, first };
+      // Two robots talking to each other would never stop.
+      const recent = db.get("SELECT count(*) AS n FROM messages WHERE conversation_id = ? AND sent_by IN ('bot', 'ai') AND created_at > ?", conversation.id, now() - 5 * MINUTE).n;
+      let answer = PERSON;
       try {
-        if (recent <= 25) answer = await decide({ contact: contacts.row(contact.id), conversation, message, first });
+        if (recent <= 25) answer = await decide(chat);
       } catch (error) {
         log.error(error);
       }
-      if (answer === undefined) {
+      if (answer === undefined || answer === PERSON) {
+        if (answer !== PERSON && ai.plan(chat)) return;
+        // A menu or a note that the shop is closed does not answer the question, so the chat keeps waiting for a person.
         db.run('UPDATE conversations SET needs_human = 1 WHERE id = ?', conversation.id);
         conversations.changed(conversation.id);
-        return;
+        answer = answer === PERSON ? null : otherwise(chat);
       }
       if (answer) await messages.send(contact.id, answer, { by: 'bot' });
     },
 
     rules: {
-      list: () => db.all('SELECT * FROM rules ORDER BY created_at').map((r) => ({ id: r.id, keywords: parseJson(r.keywords, []), reply: r.reply, menuLabel: r.menu_label ?? '', enabled: Boolean(r.enabled), used: r.used })),
+      list: () => db.all('SELECT * FROM rules ORDER BY created_at').map((r) => ({ id: r.id, keywords: parseJson(r.keywords, []), reply: r.reply, menuLabel: r.menu_label ?? '', person: Boolean(r.person), enabled: Boolean(r.enabled), used: r.used })),
     },
     cleanKeywords: (input) => [...new Set((Array.isArray(input) ? input : String(input ?? '').split(',')).map((k) => oneLine(k, 60).toLowerCase()).filter(Boolean))].slice(0, 30),
   };

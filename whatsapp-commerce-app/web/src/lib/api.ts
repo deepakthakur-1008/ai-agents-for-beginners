@@ -1,4 +1,4 @@
-import type { Call, Uploaded } from './types';
+import type { Call, Policy, Uploaded } from './types';
 
 export class ApiError extends Error {
   constructor(message: string, readonly status: number, readonly code: string) {
@@ -35,6 +35,7 @@ export const api = <T = unknown>(method: string, path: string, body?: unknown) =
 
 export const get = <T>(path: string) => api<T>('GET', path);
 export const post = <T = unknown>(path: string, body: unknown = {}) => api<T>('POST', path, body);
+export const put = <T = unknown>(path: string, body: unknown = {}) => api<T>('PUT', path, body);
 export const patch = <T = unknown>(path: string, body: unknown) => api<T>('PATCH', path, body);
 export const remove = (path: string) => api('DELETE', path);
 
@@ -43,6 +44,9 @@ export function upload(file: Blob, { purpose = '', filename = '' } = {}) {
   const query = new URLSearchParams({ filename: name, ...(purpose && { purpose }) });
   return read<Uploaded>(fetch(`/api/media?${query}`, { method: 'POST', headers: { 'content-type': file.type || 'application/octet-stream' }, body: file }));
 }
+
+/** Adds a file to what the AI knows about the shop. */
+export const sendPolicy = (file: File) => read<Policy>(fetch(`/api/ai/policies/file?${new URLSearchParams({ filename: file.name })}`, { method: 'POST', headers: { 'content-type': file.type || 'application/octet-stream' }, body: file }));
 
 /** Saves what was recorded of a call. */
 export const sendSound = (call: string, sound: Blob) => read<Call>(fetch(`/api/calls/${call}/recording`, { method: 'POST', headers: { 'content-type': sound.type }, body: sound }));

@@ -1,5 +1,5 @@
 import {
-  ArrowUp, Contact as ContactIcon, ExternalLink, FileText, FileType2, House, Images, LayoutList, Lock, MapPin, MapPinned, MessageSquareReply, Mic, Package, PhoneCall, Plus, ShoppingBag, Smile, StickyNote, X, type LucideIcon,
+  ArrowUp, Contact as ContactIcon, ExternalLink, FileText, FileType2, House, Images, LayoutList, Lock, MapPin, MapPinned, MessageSquareReply, Mic, Package, PhoneCall, Plus, ShoppingBag, Smile, Sparkles, StickyNote, X, type LucideIcon,
 } from 'lucide-react';
 import { useEffect, useRef, useState, type ClipboardEvent, type KeyboardEvent } from 'react';
 import { Link } from 'wouter';
@@ -9,29 +9,37 @@ import { post, upload } from '../../lib/api';
 import { firstName, waLink } from '../../lib/format';
 import { useMedia, useNow } from '../../lib/hooks';
 import { recordVoice, type Recorder } from '../../lib/media';
-import type { ConversationDetails, Message } from '../../lib/types';
+import type { ConversationDetails, Message, Suggestion } from '../../lib/types';
 import { Button, Dialog, Empty, IconButton, Popover, Segmented, ask, cx, toastError } from '../../ui/kit';
 import { callCustomer } from '../calls';
 import { useMe, useQuickReplies } from '../data';
 import { AskCustomer, SendContact, SendFiles, SendLocation } from './attach';
-import { CreateOrder, SendProducts } from './selling';
+import { CreateOrder, SendProducts, Thumb } from './selling';
 import { EmojiPicker } from './EmojiPicker';
 import { SendInteractive } from './SendInteractive';
 import { SendTemplate } from './SendTemplate';
 import { Stickers } from './Stickers';
+import { AiSoon, MeetTheAi, SuggestionCard, useAiButton, useSuggestion } from './Suggestion';
 
-type Panel = 'saved' | 'products' | 'order' | 'interactive' | 'location' | 'contact' | 'template' | 'ask-location' | 'ask-address';
+type Panel = 'saved' | 'products' | 'order' | 'interactive' | 'location' | 'contact' | 'template' | 'ask-location' | 'ask-address' | 'ai';
+type Attached = Suggestion['products'];
 
-// What was typed in each chat stays there while you look at another one.
-const drafts = new Map<string, string>();
+// What was typed in each chat stays there while you look at another one, with the products that go along.
+const drafts = new Map<string, { text: string; products: Attached }>();
+const EMPTY = { text: '', products: [] };
+/** Next to products, WhatsApp allows less text. */
+const WITH_PRODUCTS = 800;
 
-export function Composer({ chat, replyTo, onReply }: { chat: ConversationDetails; replyTo: Message | null; onReply: (message: Message | null) => void }) {
+/** `newest` is the last message of the chat, from either side. */
+export function Composer({ chat, newest, replyTo, onReply }: { chat: ConversationDetails; newest?: Message; replyTo: Message | null; onReply: (message: Message | null) => void }) {
   const { id, contact } = chat;
-  const { connected, store } = useMe();
+  const { connected, owner, store } = useMe();
   const now = useNow(15_000);
   const touch = useMedia('(pointer: coarse)');
   const small = useMedia('(max-width: 760px)');
-  const [text, setText] = useState(drafts.get(id) ?? '');
+  const [draft, setDraft] = useState(drafts.get(id) ?? EMPTY);
+  const { text, products } = draft;
+  const setText = (next: string) => setDraft((now) => ({ ...now, text: next }));
   const [note, setNote] = useState(false);
   const [panel, setPanel] = useState<Panel | null>(null);
   const [files, setFiles] = useState<File[]>([]);
@@ -50,9 +58,12 @@ export function Composer({ chat, replyTo, onReply }: { chat: ConversationDetails
   // Practice customers live on the practice phone, real ones behind a connected number.
   const blockedBy = contact.blocked ? 'blocked' : contact.practice && connected ? 'practice' : !contact.practice && !connected ? 'offline' : !open ? 'window' : null;
 
+  const aiButton = useAiButton();
+  const ai = useSuggestion(chat, newest, !blockedBy && !note && !text && !products.length && !recorder && !panel && !files.length);
+
   useEffect(() => {
-    drafts.set(id, text);
-  }, [id, text]);
+    drafts.set(id, draft);
+  }, [id, draft]);
   useEffect(() => {
     if (!touch) area.current?.focus();
   }, [id, touch, note, replyTo]);
@@ -62,6 +73,16 @@ export function Composer({ chat, replyTo, onReply }: { chat: ConversationDetails
     element.style.height = 'auto';
     element.style.height = `${Math.min(element.scrollHeight, 180)}px`;
   }, [text, note, blockedBy, recorder]);
+
+  // While someone picks products or records a voice message, the AI must not answer in between.
+  const occupied = Boolean(chat.aiAt) && Boolean(panel || recorder || files.length);
+  useEffect(() => {
+    if (!occupied) return;
+    const hold = () => void post(`/conversations/${id}/typing`).catch(() => {});
+    hold();
+    const timer = setInterval(hold, 60_000);
+    return () => clearInterval(timer);
+  }, [occupied, id]);
 
   // Files can be dropped anywhere on the chat.
   useEffect(() => {
@@ -92,33 +113,62 @@ export function Composer({ chat, replyTo, onReply }: { chat: ConversationDetails
     };
   }, [blockedBy]);
 
-  const deliver = async (message: Record<string, unknown>) => {
+  /** Sends something, as the answer to the message that was picked for it. */
+  const answer = async (path: string, body: Record<string, unknown>) => {
     const target = answering.current;
-    // When several files go out, only the first one answers that message.
+    // When several things go out, only the first one answers that message.
     answering.current = null;
     onReply(null);
     try {
-      await post(`/conversations/${id}/messages`, { message, replyTo: target?.id });
+      await post(`/conversations/${id}/${path}`, { ...body, replyTo: target?.id });
     } catch (error) {
       if (target) onReply(target);
       throw error;
     }
   };
+  const deliver = (message: Record<string, unknown>) => answer('messages', { message });
+  const deliverText = async (body: string, cards: Attached) => {
+    const apart = !cards.length || body.length > WITH_PRODUCTS;
+    if (apart && body) await deliver({ type: 'text', text: body });
+    if (cards.length) await answer('products', { ids: cards.map((p) => p.id), text: apart ? '' : body });
+  };
 
   const send = async () => {
     const body = text.trim();
-    if (!body) return;
-    setText('');
+    if (!body && !products.length) return;
+    // A note leaves the products for the customer where they are.
+    setDraft(note ? { text: '', products } : EMPTY);
     try {
       if (note) await post(`/conversations/${id}/notes`, { text: body });
-      else await deliver({ type: 'text', text: body });
+      else await deliverText(body, products);
     } catch (error) {
       // It comes back in front of whatever was typed in the meantime, also when another chat is open by now.
-      const all = [body, drafts.get(id)].filter(Boolean).join('\n');
+      const now = drafts.get(id) ?? EMPTY;
+      const all = { text: [body, now.text].filter(Boolean).join('\n'), products: products.length ? products : now.products };
       drafts.set(id, all);
-      setText(all);
+      setDraft(all);
       toastError(error);
     }
+  };
+
+  // ---- What the AI suggests
+
+  const sendSuggestion = async (suggestion: Suggestion) => {
+    // What was typed were the notes for it.
+    if (text.trim() === suggestion.draft) setText('');
+    ai.close();
+    try {
+      await deliverText(suggestion.reply, suggestion.products);
+    } catch (error) {
+      ai.putBack(suggestion);
+      toastError(error);
+    }
+  };
+  const editSuggestion = (suggestion: Suggestion) => {
+    const rest = text.trim() === suggestion.draft ? '' : text;
+    setDraft({ text: [suggestion.reply, rest].filter(Boolean).join('\n'), products: suggestion.products });
+    ai.close();
+    area.current?.focus();
   };
 
   /** Nobody wants to say it all again, so a recording is kept until it has gone out or been thrown away. */
@@ -200,13 +250,20 @@ export function Composer({ chat, replyTo, onReply }: { chat: ConversationDetails
     { label: 'Call, or ask to', icon: PhoneCall, onSelect: () => callCustomer(id, contact.name) },
   ];
 
+  const notes = text.startsWith('/') ? '' : text.trim();
   const tabs = (
-    <Segmented
-      label="What to write"
-      value={note ? 'note' : 'reply'}
-      onChange={(value) => setNote(value === 'note')}
-      options={[{ value: 'reply', label: 'Reply' }, { value: 'note', label: 'Team note' }]}
-    />
+    <div className="composer-top">
+      <Segmented
+        label="What to write"
+        value={note ? 'note' : 'reply'}
+        onChange={(value) => setNote(value === 'note')}
+        options={[{ value: 'reply', label: 'Reply' }, { value: 'note', label: 'Team note' }]}
+      />
+      {!note && ai.on && !ai.writing && ai.shown?.draft !== notes && (
+        <Button small kind="quiet" icon={Sparkles} onClick={() => void ai.write({ draft: notes })}>{notes ? 'Write it out' : 'Suggest a reply'}</Button>
+      )}
+      {!note && ai.loaded && !ai.connected && owner && aiButton && <Button small kind="quiet" icon={Sparkles} onClick={() => setPanel('ai')}>Suggest a reply</Button>}
+    </div>
   );
   const shared = { chat, onClose: () => setPanel(null) };
 
@@ -256,7 +313,16 @@ export function Composer({ chat, replyTo, onReply }: { chat: ConversationDetails
         </div>
       ) : (
         <>
+          {!note && chat.aiAt && !ai.writing && !ai.shown && <AiSoon at={chat.aiAt} />}
+          {!note && <SuggestionCard chatId={id} ai={ai} onSend={(suggestion) => void sendSuggestion(suggestion)} onEdit={editSuggestion} />}
           {tabs}
+          {!note && products.length > 0 && (
+            <ul className="attached" aria-label="Products that go along">
+              {products.map((p) => (
+                <li key={p.id}><Thumb id={p.image} size={30} />{p.name}<IconButton label={`Leave out ${p.name}`} icon={X} onClick={() => setDraft({ text, products: products.filter((other) => other.id !== p.id) })} /></li>
+              ))}
+            </ul>
+          )}
           <div className="write">
             {!note && (
               <Popover align="start" className="attach" trigger={<IconButton label="Attach" icon={Plus} />}>
@@ -276,8 +342,8 @@ export function Composer({ chat, replyTo, onReply }: { chat: ConversationDetails
               ref={area} rows={1} value={text} onChange={(event) => write(event.target.value)} onKeyDown={onKey} onPaste={onPaste}
               placeholder={note ? 'Only your team can see this' : small ? 'Message' : 'Write a message, or / for saved replies'} aria-label={note ? 'Team note' : 'Message'} maxLength={4096}
             />
-            {text.trim() || note ? (
-              <IconButton label={note ? 'Save note' : 'Send'} icon={ArrowUp} className="send" onClick={send} disabled={!text.trim()} />
+            {text.trim() || note || products.length ? (
+              <IconButton label={note ? 'Save note' : 'Send'} icon={ArrowUp} className="send" onClick={send} disabled={note && !text.trim()} />
             ) : (
               <IconButton label="Record a voice message" icon={Mic} onClick={() => recordVoice().then(setRecorder, toastError)} />
             )}
@@ -307,6 +373,7 @@ export function Composer({ chat, replyTo, onReply }: { chat: ConversationDetails
       {panel === 'location' && <SendLocation {...shared} deliver={deliver} />}
       {panel === 'contact' && <SendContact {...shared} deliver={deliver} />}
       {panel === 'template' && <SendTemplate {...shared} />}
+      {panel === 'ai' && <MeetTheAi onClose={shared.onClose} />}
       {panel?.startsWith('ask-') && <AskCustomer {...shared} what={panel.slice(4) as 'location' | 'address'} deliver={deliver} />}
     </div>
   );

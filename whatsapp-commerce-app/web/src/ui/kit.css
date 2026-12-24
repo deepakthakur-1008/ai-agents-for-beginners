@@ -241,6 +241,7 @@ body:has(.composer) .toasts { inset: 76px 0 auto; }
 .pill.info { background: var(--info-soft); color: var(--info-ink); }
 .label-tag { display: inline-flex; align-items: center; gap: 6px; font-size: 13px; color: var(--ink-2); white-space: nowrap; }
 .label-tag i { width: 9px; height: 9px; border-radius: 3px; }
+.out svg { display: inline; width: 14px; height: 14px; margin: 0 0 -2px 3px; }
 .empty { display: grid; justify-items: center; align-content: center; gap: 10px; padding: 48px 24px; text-align: center; color: var(--ink-2); }
 .empty :is(h1, h2) { color: var(--ink); font-size: 17px; }
 .empty p { max-width: 42ch; }

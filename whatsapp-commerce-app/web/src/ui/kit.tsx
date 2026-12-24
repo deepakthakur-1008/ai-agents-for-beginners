@@ -1,4 +1,4 @@
-import { Check, ChevronDown, LoaderCircle, User, X, type LucideIcon } from 'lucide-react';
+import { Check, ChevronDown, ExternalLink, LoaderCircle, User, X, type LucideIcon } from 'lucide-react';
 import {
   cloneElement, useCallback, useEffect, useId, useLayoutEffect, useRef, useState, useSyncExternalStore,
   type ButtonHTMLAttributes, type FormEvent, type HTMLAttributes, type InputHTMLAttributes, type ReactElement, type ReactNode, type RefObject, type SelectHTMLAttributes, type TextareaHTMLAttributes,
@@ -86,7 +86,7 @@ export function OnTop({ children, ...rest }: HTMLAttributes<HTMLDivElement>) {
 
 // ---- Short messages at the bottom of the screen
 
-interface Note { id: number; text: string; tone: 'good' | 'bad' }
+interface Note { id: number; text: string; tone: 'good' | 'bad'; at: number }
 let notes: Note[] = [];
 let noteId = 0;
 const noteListeners = new Set<() => void>();
@@ -97,7 +97,10 @@ const setNotes = (next: Note[]) => {
 
 export function toast(text: string, tone: Note['tone'] = 'good') {
   const id = ++noteId;
-  setNotes([...notes.filter((n) => n.text !== text).slice(-2), { id, text, tone }]);
+  const at = Date.now();
+  // Once something works, the problem from before is solved.
+  const solved = (note: Note) => tone === 'good' && note.tone === 'bad' && at - note.at > 1500;
+  setNotes([...notes.filter((n) => n.text !== text && !solved(n)).slice(-2), { id, text, tone, at }]);
   setTimeout(() => setNotes(notes.filter((n) => n.id !== id)), tone === 'bad' ? 8000 : 3500);
 }
 export const toastError = (error: unknown) => toast(error instanceof Error ? error.message : 'Something went wrong. Please try again.', 'bad');
@@ -450,6 +453,9 @@ export const Pill = ({ tone = 'neutral', children, icon: Icon }: { tone?: 'neutr
     {children}
   </span>
 );
+
+/** A link to another website. */
+export const Out = ({ href, children }: { href: string; children: ReactNode }) => <a className="out" href={href} target="_blank" rel="noopener noreferrer">{children}<ExternalLink aria-hidden /></a>;
 
 export const LabelTag = ({ name, color }: { name: string; color: string }) => (
   <span className="label-tag"><i style={{ background: color }} />{name}</span>

@@ -3,7 +3,7 @@ import { join } from 'node:path';
 import compression from 'compression';
 import express from 'express';
 import QRCode from 'qrcode';
-import { AppError } from '../core/lib/util.js';
+import { AppError, fail } from '../core/lib/util.js';
 import { createPages } from './pages.js';
 
 // Only these are shown inside the browser. Everything else is downloaded, so a file can never run as a page.
@@ -111,10 +111,11 @@ export function createApp({ core, address, files, distDir, trustProxy = false })
   });
 
   /** Takes a file from someone who is signed in. */
-  const takeFile = (path, save) =>
+  const takeFile = (path, save, { ownerOnly = false } = {}) =>
     app.post(path, express.raw({ type: () => true, limit: '101mb' }), async (request, response) => {
       if (!request.person) return response.sendStatus(401);
       try {
+        if (ownerOnly && request.person.role !== 'owner') fail('Only the owner can do this.', { status: 403 });
         return response.json(await save(request, new Uint8Array(request.body), request.headers['content-type']));
       } catch (error) {
         return say(response, error);
@@ -122,6 +123,7 @@ export function createApp({ core, address, files, distDir, trustProxy = false })
     });
   takeFile('/api/media', ({ query }, bytes, mime) => core.media.upload(bytes, { mime, filename: query.filename, purpose: query.purpose }));
   takeFile('/api/calls/:id/recording', ({ params }, bytes, mime) => core.calls.keepRecording(params.id, bytes, mime));
+  takeFile('/api/ai/policies/file', ({ query }, bytes, mime) => core.ai.policies.addFile(bytes, { mime, filename: query.filename }), { ownerOnly: true });
 
   app.get('/api/qr', async (request, response) => {
     const text = String(request.query.text ?? '').slice(0, 1000);

@@ -1,10 +1,10 @@
 import { useInfiniteQuery, useQuery, useQueryClient, type QueryClient } from '@tanstack/react-query';
 import { useEffect, useRef } from 'react';
-import { get, queryText } from '../lib/api';
+import { api, get, queryText } from '../lib/api';
 import { money } from '../lib/format';
 import { useLive, type LiveEvent } from '../lib/live';
 import type {
-  Call, Calling, Campaign, Contact, Conversation, ConversationDetails, Coupon, Label, LeftCart, Message, Order, Person, Product, QuickReply, Rule, Session, Settings, Template,
+  Call, Calling, Campaign, Contact, Conversation, ConversationDetails, Coupon, Id, Label, LeftCart, Message, Order, Person, Policy, Product, QuickReply, Rule, SavedAnswer, Session, Settings, Template,
 } from '../lib/types';
 import { toast } from '../ui/kit';
 import { announce } from './notify';
@@ -93,6 +93,29 @@ export interface Home {
 }
 export const useHome = () => useQuery({ queryKey: ['home'], queryFn: fetcher<Home>('/home') });
 
+export interface Ai {
+  settings: Settings['ai'];
+  problem: string | null;
+  models: { id: string; name: string; about: string }[];
+  policies: Policy[];
+  answers: SavedAnswer[];
+  month: { cost: number; answered: number; handedOver: number; suggested: number };
+  /** Answers of the team in the chats that were not looked at yet. */
+  unread: number;
+  learning: { running: boolean; found: number; problem: string | null } | null;
+  recent: { id: Id; conversationId: Id; at: number; text: string; handedOver: boolean; customer: string }[];
+}
+export const useAi = () => useQuery({ queryKey: ['ai'], queryFn: fetcher<Ai>('/ai') });
+/** Connecting, checking and the like answer with everything the page shows, so it can change at once. */
+export function useAiCall() {
+  const client = useQueryClient();
+  return async (method: string, path: string, body?: unknown) => {
+    const now = await api<Ai>(method, `/ai/${path}`, body);
+    client.setQueryData(['ai'], now);
+    return now;
+  };
+}
+
 /** Which saved answers go out of date when something changes on the server. */
 const AFFECTS: Record<string, string[]> = {
   'conversation.changed': ['conversations', 'conversation', 'home'],
@@ -109,7 +132,8 @@ const AFFECTS: Record<string, string[]> = {
   'quick-replies.changed': ['quick-replies'],
   'team.changed': ['team', 'session'],
   'alerts.changed': ['home'],
-  'settings.changed': ['settings', 'session', 'home'],
+  'settings.changed': ['settings', 'session', 'home', 'ai'],
+  'ai.changed': ['ai'],
   'call.changed': ['calls', 'calling', 'conversation', 'home', 'reports'],
 };
 

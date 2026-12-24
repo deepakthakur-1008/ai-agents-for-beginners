@@ -34,7 +34,6 @@
 .sign-in-details { margin: 0; padding: 12px 14px; border-radius: 10px; background: var(--soft); font: 500 14px/1.6 ui-monospace, 'SFMono-Regular', Menlo, Consolas, monospace; white-space: pre-wrap; overflow-wrap: anywhere; user-select: all; }
 .copy-line { display: flex; align-items: center; gap: 10px; padding: 7px 7px 7px 14px; border-radius: 10px; background: var(--soft); }
 .copy-line code { flex: 1; min-width: 0; font: 500 13.5px/1.5 ui-monospace, 'SFMono-Regular', Menlo, Consolas, monospace; overflow-wrap: anywhere; }
-.out svg { width: 14px; height: 14px; margin: 0 0 -2px 3px; }
 
 .team li { display: flex; align-items: center; gap: 14px; padding: 12px 0; border-top: 1px solid var(--line); }
 .team li:first-child { border: 0; padding-top: 0; }

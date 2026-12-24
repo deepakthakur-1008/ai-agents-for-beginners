@@ -9,6 +9,7 @@ const shopper = { name: 'Dev Rao', phone: '+44 7700 900777', address: { line: '4
 
 test('ordering in the chat, from menu to confirmation', async () => {
   const world = await createWorld({ sample: true });
+  await world.api('POST', '/rules', { keywords: 'how long', reply: 'Three days.' });
   await world.says('Hi');
   await world.taps('Browse products');
   await world.taps('Textiles');
@@ -16,7 +17,7 @@ test('ordering in the chat, from menu to confirmation', async () => {
   await world.taps(cushion.buttons[0].id);
   await world.taps('Olive');
   await world.taps('Checkout');
-  assert.match((await world.says('How long does delivery take?')).content.text, /3 to 5 days/, 'a question during checkout is answered, not used as an address');
+  assert.equal((await world.says('How long does delivery take?')).content.text, 'Three days.', 'a question during checkout is answered, not used as an address');
   assert.match((await world.says('12 Lake View Road, Flat 4, Pune 411001')).content.text, /Choose how to pay/);
   const confirmation = await world.taps('Cash on delivery');
   assert.match(confirmation.content.text, /Your order #\d+ is confirmed/);

@@ -8,6 +8,7 @@ import { HOUR } from './lib/time.js';
 import { AppError } from './lib/util.js';
 import { createRoutes } from './routes.js';
 import { migrate } from './schema.js';
+import { aiService } from './services/ai.js';
 import { alertService } from './services/alerts.js';
 import { automationService } from './services/automations.js';
 import { botService } from './services/bot.js';
@@ -116,7 +117,11 @@ export function createCore({
   Object.assign(core.payments, paymentService(core));
   Object.assign(core.orders, orderService(core));
   add('campaigns', campaignService);
-  add('bot', botService);
+  // And so do the bot and the AI.
+  core.bot = {};
+  core.ai = {};
+  Object.assign(core.bot, botService(core));
+  Object.assign(core.ai, aiService(core));
   add('automations', automationService);
   add('codes', codeService);
   add('calls', callService);
@@ -214,6 +219,7 @@ export function createCore({
       db.run("UPDATE messages SET status = 'failed', error = ? WHERE status = 'sending'", interrupted);
       core.campaigns.recover();
       core.calls.recover();
+      core.ai.recover();
     },
 
     /** Runs whatever is due. Call it about once a second. */

@@ -81,7 +81,7 @@ export function automationService({ db, now, emit, settings, practising, contact
     const reply = clean(input.reply, 4000);
     if (!keywords.length && !menuLabel) fail('Add at least one word to listen for, or show it in the menu.');
     if (!reply) fail('Write the reply.');
-    return { keywords, menuLabel, reply };
+    return { keywords, menuLabel, reply, person: Boolean(input.person) };
   }
 
   return {
@@ -118,7 +118,7 @@ export function automationService({ db, now, emit, settings, practising, contact
     addRule(input) {
       const rule = readRule(input);
       const id = newId('rul');
-      db.run('INSERT INTO rules (id, keywords, reply, menu_label, created_at) VALUES (?, ?, ?, ?, ?)', id, JSON.stringify(rule.keywords), rule.reply, rule.menuLabel, now());
+      db.run('INSERT INTO rules (id, keywords, reply, menu_label, person, created_at) VALUES (?, ?, ?, ?, ?, ?)', id, JSON.stringify(rule.keywords), rule.reply, rule.menuLabel, rule.person, now());
       emit('rules.changed', {});
       return bot.rules.list();
     },
@@ -127,7 +127,7 @@ export function automationService({ db, now, emit, settings, practising, contact
       if ('enabled' in input) db.run('UPDATE rules SET enabled = ? WHERE id = ?', Boolean(input.enabled), id);
       if ('reply' in input) {
         const rule = readRule(input);
-        db.run('UPDATE rules SET keywords = ?, reply = ?, menu_label = ? WHERE id = ?', JSON.stringify(rule.keywords), rule.reply, rule.menuLabel, id);
+        db.run('UPDATE rules SET keywords = ?, reply = ?, menu_label = ?, person = ? WHERE id = ?', JSON.stringify(rule.keywords), rule.reply, rule.menuLabel, rule.person, id);
       }
       emit('rules.changed', {});
       return bot.rules.list();

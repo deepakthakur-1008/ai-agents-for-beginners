@@ -88,6 +88,7 @@ export function ChatView({ id, crowded, jumpTo, onJumped }: { id: string; crowde
   const { contact } = data;
   const change = (values: Record<string, unknown>, done?: string) => patch<Conversation>(`/conversations/${id}`, values).then(() => done && toast(done), toastError);
   const authorOf = (m: Message) => {
+    if (m.sentBy === 'ai') return 'AI';
     if (m.direction === 'note') return m.sentBy === user.id ? 'You' : team.find((t) => t.id === m.sentBy)?.name;
     if (m.direction !== 'out' || m.type === 'call') return undefined;
     if (m.sentBy === 'bot') return 'Automatic';
@@ -159,7 +160,7 @@ export function ChatView({ id, crowded, jumpTo, onJumped }: { id: string; crowde
           onContact={(person) => void post<Conversation>('/conversations', person).then((c) => go(`/chats/${c.id}`), toastError)}
           menuOf={(m) => <MessageMenu message={m} chat={data} onReply={() => setReplyTo(m)} />}
         />
-        <Composer chat={data} replyTo={replyTo} onReply={setReplyTo} />
+        <Composer chat={data} newest={messages.findLast((m) => m.direction === 'in' || m.direction === 'out')} replyTo={replyTo} onReply={setReplyTo} />
       </section>
       {showDetails && (roomy ? (
         <aside className="details" aria-label="Customer details"><Details chat={data} onJump={(target) => void show(target)} onClose={toggleDetails} /></aside>

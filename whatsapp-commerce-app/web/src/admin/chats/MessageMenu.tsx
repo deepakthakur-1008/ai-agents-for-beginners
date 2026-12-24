@@ -1,4 +1,5 @@
-import { ChevronDown, Copy, CornerUpLeft, Download, Forward, Info, Plus, Star, StarOff, Trash2 } from 'lucide-react';
+import { useQueryClient } from '@tanstack/react-query';
+import { ChevronDown, Copy, CornerUpLeft, Download, Forward, GraduationCap, Info, Plus, Star, StarOff, Trash2 } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
 import { QUICK_REACTIONS } from '../../chat/emoji';
 import { mediaUrl, post, remove } from '../../lib/api';
@@ -6,14 +7,15 @@ import { dateTime } from '../../lib/format';
 import { useDebounced } from '../../lib/hooks';
 import type { ConversationDetails, Message } from '../../lib/types';
 import { Avatar, Button, Dialog, Input, MenuList, Popover, ask, copy, cx, toast, toastError, useAction, type MenuItem } from '../../ui/kit';
-import { useChatSearch, useConversations, useMe } from '../data';
+import { useChatSearch, useConversations, useMe, type ThreadData } from '../data';
+import { EditAnswer } from '../EditAnswer';
 import { reactTo } from './ChatView';
 import { EmojiPicker } from './EmojiPicker';
 
 const CAN_FORWARD = ['text', 'image', 'video', 'audio', 'document', 'sticker', 'location', 'contacts'];
 
 export function MessageMenu({ message, chat, onReply }: { message: Message; chat: ConversationDetails; onReply: () => void }) {
-  const [dialog, setDialog] = useState<'forward' | 'info' | null>(null);
+  const [dialog, setDialog] = useState<'forward' | 'info' | 'correct' | null>(null);
   const trigger = useRef<HTMLSpanElement>(null);
   const { content, type } = message;
   const text = content.text ?? content.caption ?? content.title ?? '';
@@ -32,6 +34,7 @@ export function MessageMenu({ message, chat, onReply }: { message: Message; chat
     Boolean(content.media) && { label: 'Download', icon: Download, onSelect: () => void Object.assign(document.createElement('a'), { href: `${mediaUrl(content.media!)}?download`, download: '' }).click() },
     { label: message.starred ? 'Remove star' : 'Star', icon: message.starred ? StarOff : Star, onSelect: () => void post(`/messages/${message.id}/star`, { starred: !message.starred }).catch(toastError) },
     message.direction === 'out' && real && message.status !== 'failed' && { label: 'Message info', icon: Info, onSelect: () => setDialog('info') },
+    Boolean(content.basis) && !message.deleted && { label: 'Teach the AI a better answer', icon: GraduationCap, onSelect: () => setDialog('correct') },
     '-',
     { label: 'Delete', icon: Trash2, danger: true, onSelect: () => void hide() },
   ];
@@ -47,11 +50,24 @@ export function MessageMenu({ message, chat, onReply }: { message: Message; chat
             <div><dt>Sent</dt><dd>{dateTime(message.at)}</dd></div>
             <div><dt>Delivered</dt><dd>{message.deliveredAt ? dateTime(message.deliveredAt) : 'Not yet'}</dd></div>
             <div><dt>Read</dt><dd>{message.readAt ? dateTime(message.readAt) : 'Not yet, or the customer hides this'}</dd></div>
+            {Boolean(content.basis?.length) && <div><dt>Based on</dt><dd>{content.basis!.map((b) => b.title).join(', ')}</dd></div>}
           </dl>
         </Dialog>
       )}
+      {dialog === 'correct' && <Correct message={message} onClose={() => setDialog(null)} />}
     </span>
   );
+}
+
+/** The question the AI answered, and its answer, to be put right for the next customer who asks. */
+function Correct({ message, onClose }: { message: Message; onClose: () => void }) {
+  const messages = useQueryClient().getQueryData<ThreadData>(['messages', message.conversationId])?.messages ?? [];
+  const asked: string[] = [];
+  for (const m of messages.slice(0, messages.findIndex((other) => other.id === message.id)).reverse()) {
+    if (m.direction === 'out') break;
+    if (m.direction === 'in' && m.content.text) asked.unshift(m.content.text);
+  }
+  return <EditAnswer title="The right answer for next time" question={asked.join(' ').slice(0, 300)} answer={message.content.text ?? ''} onClose={onClose} />;
 }
 
 /** What is inside the menu. It starts from the beginning every time the menu opens. */

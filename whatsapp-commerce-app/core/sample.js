@@ -281,7 +281,7 @@ export async function clearPractice(core) {
   const photos = db.all('SELECT images FROM products WHERE demo = 1').flatMap((p) => parseJson(p.images, []));
   const files = conversations.filesIn('c.demo = 1');
   db.tx(() => {
-    for (const table of ['orders', 'contacts', 'products', 'coupons']) db.run(`DELETE FROM ${table} WHERE demo = 1`);
+    for (const table of ['orders', 'contacts', 'products', 'coupons', 'answers']) db.run(`DELETE FROM ${table} WHERE demo = 1`);
     db.run('DELETE FROM campaigns WHERE NOT EXISTS (SELECT 1 FROM campaign_recipients r WHERE r.campaign_id = campaigns.id)');
   });
   for (const id of new Set(photos)) await media.remove(id);

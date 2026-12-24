@@ -4,7 +4,9 @@
   "private": true,
   "description": "WhatsApp inbox, website store and order management for small businesses",
   "type": "module",
-  "engines": { "node": ">=22.13" },
+  "engines": {
+    "node": ">=22.13"
+  },
   "scripts": {
     "prestart": "node scripts/ensure-build.js",
     "start": "node --disable-warning=ExperimentalWarning --env-file-if-exists=.env server/index.js",
@@ -15,6 +17,7 @@
     "check": "npm run typecheck && npm test"
   },
   "dependencies": {
+    "@anthropic-ai/sdk": "^1.25.0",
     "@fontsource-variable/figtree": "^5.3.1",
     "@tanstack/react-query": "^5.108.9",
     "compression": "^1.8.2",

@@ -1,6 +1,6 @@
-import { Copy, ExternalLink, TriangleAlert } from 'lucide-react';
+import { Copy, TriangleAlert } from 'lucide-react';
 import { useRef, type ReactNode } from 'react';
-import { Button, Field, Input, Switch, copy } from '../../ui/kit';
+import { Button, Field, Input, Out, Switch, copy } from '../../ui/kit';
 import { useMe, useSettings } from '../data';
 import { Panel, SettingsForm, useSection } from './section';
 
@@ -20,8 +20,6 @@ export function CopyLine({ label, text, hint }: { label: string; text: string; h
     </div>
   );
 }
-
-const Out = ({ href, children }: { href: string; children: ReactNode }) => <a className="out" href={href} target="_blank" rel="noopener noreferrer">{children}<ExternalLink aria-hidden /></a>;
 
 const TestKeys = () => <p className="warning"><TriangleAlert aria-hidden /> These are test keys. They only take pretend money, so real customers do not see this choice until you paste your live keys.</p>;
 

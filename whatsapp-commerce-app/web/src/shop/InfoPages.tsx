@@ -15,7 +15,7 @@ export function ReturnsPage() {
 
 /** Says what this app really does with a shopper's details. Change it together with the app. */
 export function PrivacyPage() {
-  const { name, legalName, email, phone, address, grievanceOfficer, payments, recordsCalls } = useShop();
+  const { name, legalName, email, phone, address, grievanceOfficer, payments, recordsCalls, usesAi } = useShop();
   const online = payments.filter((p) => p.id === 'razorpay' || p.id === 'stripe').map((p) => (p.id === 'stripe' ? 'Stripe' : 'Razorpay'));
   return (
     <Page title="Privacy">
@@ -35,6 +35,7 @@ export function PrivacyPage() {
         <li>WhatsApp, which belongs to Meta, carries our messages and calls.</li>
         <li>The company that brings your order gets your name, address and number.</li>
         {online.length > 0 && <li>{online.join(' or ')} takes the payment. We never see your card number or your bank login.</li>}
+        {usesAi && <li>An AI helps us answer: Claude, by the company Anthropic. It reads our chat with you, your first name and your recent orders. Anthropic does not train its AI with this.</li>}
       </ul>
       <p>We do not sell your details to anyone.</p>
       <h2>In your browser</h2>

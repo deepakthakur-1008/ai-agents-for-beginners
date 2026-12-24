@@ -43,13 +43,15 @@ export function reportService({ db, now, settings, campaigns, products, conversa
     ).n;
   }
 
-  /** Middle value of how long customers waited for a person's first answer. */
+  /** Middle value of how long customers waited for a person's first answer. What the AI answered was not waiting for a person. */
   function replyTime(since) {
     const rows = db.all(
       `SELECT min(o.created_at) - i.created_at AS wait FROM messages i
        JOIN messages o ON o.conversation_id = i.conversation_id AND o.direction = 'out' AND o.sent_by LIKE 'usr%' AND o.created_at > i.created_at
        JOIN conversations v ON v.id = i.conversation_id JOIN contacts c ON c.id = v.contact_id
        WHERE i.direction = 'in' AND i.type != 'call' AND i.created_at >= ? AND c.demo = ?
+         AND NOT EXISTS (SELECT 1 FROM messages a WHERE a.conversation_id = i.conversation_id AND a.sent_by = 'ai' AND a.created_at BETWEEN i.created_at AND o.created_at
+           AND json_extract(a.content, '$.basis') IS NOT NULL)
          AND NOT EXISTS (SELECT 1 FROM messages p WHERE p.conversation_id = i.conversation_id AND p.direction = 'in' AND p.created_at < i.created_at
            AND NOT EXISTS (SELECT 1 FROM messages q WHERE q.conversation_id = i.conversation_id AND q.direction = 'out' AND q.sent_by LIKE 'usr%'
              AND q.created_at > p.created_at AND q.created_at < i.created_at))

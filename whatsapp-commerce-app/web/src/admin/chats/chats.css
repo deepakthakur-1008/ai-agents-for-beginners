@@ -78,8 +78,9 @@
 /* Writing */
 .composer { position: relative; padding: 9px 12px calc(10px + env(safe-area-inset-bottom)); background: var(--panel); border-top: 1px solid var(--line); }
 .composer.noting { background: var(--note); color: var(--note-ink); }
-.composer > .segmented { margin-bottom: 8px; }
-.composer > .segmented button { min-height: 28px; padding: 2px 11px; font-size: 13.5px; }
+.composer-top { display: flex; align-items: center; justify-content: space-between; gap: 8px; min-height: 34px; margin-bottom: 7px; }
+.composer-top .segmented button { min-height: 28px; padding: 2px 11px; font-size: 13.5px; }
+.composer-top > .btn { flex: none; min-height: 32px; padding-inline: 10px; }
 .write { display: flex; align-items: flex-end; gap: 3px; }
 .write textarea { flex: 1; min-width: 0; min-height: 42px; max-height: 180px; padding: 10px 14px; border: 1px solid var(--line); border-radius: 21px; background: var(--bg); line-height: 1.4; resize: none; }
 .noting textarea { background: var(--panel); color: var(--ink); }
@@ -99,6 +100,29 @@
 .saved button:hover, .saved [aria-selected='true'] button { background: var(--soft); }
 .saved b { flex: none; color: var(--primary-ink); }
 .saved span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--ink-2); }
+
+/* What the AI suggests, or is about to do */
+.suggestion { display: grid; gap: 9px; margin-bottom: 9px; padding: 5px 6px 12px 14px; border: 1px solid var(--line); border-radius: 14px; background: var(--bg); }
+.suggestion:not(:has(.buttons)) { padding-bottom: 5px; }
+.suggestion > :not(.suggestion-top) { margin-right: 8px; }
+.suggestion-top { display: flex; align-items: center; gap: 8px; font-size: 14px; color: var(--primary-ink); }
+.suggestion-top > svg { width: 18px; height: 18px; flex: none; }
+.suggestion-top b { flex: 1; font-weight: 650; }
+.suggestion-top .icon-btn { width: 34px; height: 34px; }
+.suggestion-top .icon-btn svg { width: 18px; height: 18px; }
+.suggestion-text { max-height: min(28dvh, 240px); overflow-y: auto; overflow-wrap: anywhere; white-space: pre-wrap; }
+.suggestion-note { display: flex; gap: 9px; padding: 8px 12px; border-radius: 10px; background: var(--accent-soft); color: var(--accent-ink); font-size: 14px; line-height: 1.4; }
+.suggestion-note svg { width: 17px; height: 17px; margin-top: 1px; flex: none; }
+.suggestion .buttons { gap: 6px; }
+.suggestion-products, .attached { display: flex; flex-wrap: wrap; gap: 6px; font-size: 14px; }
+.suggestion-products li, .attached li { display: flex; align-items: center; gap: 8px; min-width: 0; padding: 3px 12px 3px 3px; border: 1px solid var(--line); border-radius: 11px; background: var(--panel); }
+.suggestion-products .thumb, .attached .thumb { border-radius: 8px; }
+.attached { margin-bottom: 8px; }
+.attached li { padding-right: 2px; }
+.attached .icon-btn { width: 30px; height: 30px; }
+.attached .icon-btn svg { width: 16px; height: 16px; }
+.ai-soon { display: flex; align-items: center; gap: 9px; margin-bottom: 8px; padding: 8px 13px; border-radius: 11px; background: var(--info-soft); color: var(--info-ink); font-size: 14px; line-height: 1.4; }
+.ai-soon svg { width: 17px; height: 17px; flex: none; }
 .closed { display: grid; grid-template-columns: auto 1fr auto; align-items: center; gap: 12px; padding: 6px 4px; }
 .closed > svg { width: 20px; height: 20px; color: var(--ink-3); }
 .closed p { font-size: 14.5px; color: var(--ink-2); max-width: 68ch; }
@@ -199,5 +223,5 @@ button.pick-row:hover { background: var(--hover); }
   .with-preview, .order-form { grid-template-columns: 1fr; }
   .order-form .picker { max-height: 260px; }
   .composer { padding-inline: 6px; }
-  .composer > .segmented { padding-inline: 6px; }
+  .composer-top { padding-left: 6px; }
 }
