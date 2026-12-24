@@ -48,6 +48,28 @@ async function untilPayment(world, code) {
   return lamp;
 }
 
+test('saying how you want to pay works as well as tapping it', async () => {
+  const world = await createWorld({ sample: true });
+  await untilPayment(world);
+  assert.match((await world.says('I will pay cash on delivery please')).content.text, /Your order #\d+ is confirmed/);
+
+  await untilPayment(world);
+  assert.match((await world.says('Gpay')).content.text, /Choose how to pay/, 'the shop has no UPI yet');
+  await world.api('PATCH', '/settings/payments', { upi: { enabled: true, vpa: 'marigold@okbank' } });
+  assert.match((await world.says('Gpay')).content.text, /We saved your order #\d+/);
+  assert.equal((await world.api('GET', '/orders')).orders[0].paymentMethod, 'upi');
+
+  await untilPayment(world);
+  const placed = (await world.api('GET', '/orders')).orders.length;
+  assert.equal((await world.says('My brother will pay you later on')).direction, 'in', 'that is no address, and only a person can answer it');
+  assert.equal(world.core.conversations.ensure(world.customer.id).needs_human, 1);
+  assert.match((await world.says('Sorry, 9 Hill Street, Pune 411002')).content.text, /9 Hill Street/);
+  assert.match((await world.says('no, cancel that')).content.text, /nothing has been ordered/);
+  assert.equal((await world.api('GET', '/orders')).orders.length, placed);
+  await world.taps('Checkout');
+  assert.match(world.last().content.text, /address|deliver/i, 'the cart is still there');
+});
+
 test('a discount code that stops working never blocks an order in the chat', async () => {
   const world = await createWorld({ sample: true });
   const lamp = await untilPayment(world, 'WELCOME10');

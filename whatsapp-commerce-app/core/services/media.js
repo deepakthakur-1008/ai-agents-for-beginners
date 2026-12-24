@@ -1,4 +1,5 @@
 import { isWebm, webmToOgg } from '../lib/ogg.js';
+import { DAY } from '../lib/time.js';
 import { fail, newId, notFound, oneLine } from '../lib/util.js';
 import { FILES, NOT_TAKEN, baseMime, fileKind, uploadType } from '../whatsapp/limits.js';
 
@@ -31,12 +32,13 @@ export function sniff(bytes, claimed) {
 export function mediaService({ db, now, files }) {
   const row = (id) => db.get('SELECT * FROM media WHERE id = ?', id) ?? notFound('That file');
 
-  async function save(bytes, { mime, filename, isPublic = false, id = newId('med') } = {}) {
+  async function save(bytes, { mime, filename, isPublic = false } = {}) {
     if (!bytes?.length) fail('That file is empty.');
+    const id = newId('med');
     const type = sniff(bytes, mime);
     await files.put(id, bytes);
     db.run(
-      'INSERT OR REPLACE INTO media (id, mime, filename, size, is_public, created_at) VALUES (?, ?, ?, ?, ?, ?)',
+      'INSERT INTO media (id, mime, filename, size, is_public, created_at) VALUES (?, ?, ?, ?, ?, ?)',
       id, type, oneLine(filename, 200) || null, bytes.length, isPublic, now(),
     );
     return id;
@@ -54,7 +56,8 @@ export function mediaService({ db, now, files }) {
 
     async read(id) {
       const file = row(id);
-      return { bytes: await files.get(id), mime: file.mime, filename: file.filename ?? id, isPublic: Boolean(file.is_public) };
+      const bytes = await files.get(id).catch(() => fail('That file is no longer there. Please add it again.', { status: 404 }));
+      return { bytes, mime: file.mime, filename: file.filename ?? id, isPublic: Boolean(file.is_public) };
     },
 
     url: (id, base) => `${base}/media/${id}`,
@@ -98,6 +101,23 @@ export function mediaService({ db, now, files }) {
         list, list,
       );
       for (const { id } of gone) await remove(id);
+    },
+
+    /**
+     * Deletes files that nothing in the app mentions any more, such as a photo that was picked but never sent,
+     * or that of a deleted product. Stickers stay, because the sticker tray in the browser remembers them.
+     */
+    async sweep() {
+      const left = new Set(db.all("SELECT id FROM media WHERE created_at < ? AND mime != 'image/webp'", now() - 2 * DAY).map(({ id }) => id));
+      if (!left.size) return;
+      const columns = db.all(`SELECT t.name AS place, c.name AS part FROM sqlite_schema t, pragma_table_info(t.name) c
+        WHERE t.type = 'table' AND c.type = 'TEXT' AND t.name NOT IN ('media', 'meta_uploads') AND t.name NOT GLOB 'message_words*'`);
+      for (const { place, part } of columns) {
+        for (const { value } of db.all(`SELECT "${part}" AS value FROM "${place}" WHERE instr("${part}", 'med_') > 0`)) {
+          for (const [id] of value.matchAll(/med_[a-z0-9]{16}/g)) left.delete(id);
+        }
+      }
+      for (const id of left) await remove(id);
     },
   };
 }

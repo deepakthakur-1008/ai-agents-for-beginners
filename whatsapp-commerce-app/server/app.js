@@ -1,5 +1,7 @@
 import { createHmac, timingSafeEqual } from 'node:crypto';
 import { join } from 'node:path';
+import { pipeline } from 'node:stream/promises';
+import { createGzip } from 'node:zlib';
 import compression from 'compression';
 import express from 'express';
 import QRCode from 'qrcode';
@@ -21,14 +23,16 @@ const PAGE_POLICY = [
 ].join('; ');
 
 const cookieOf = (request) => request.headers.cookie?.match(/(?:^|;\s*)session=([a-z0-9]+)/)?.[1] ?? null;
-const isLocal = (request) =>
-  !request.headers['x-forwarded-for'] && /^(::1|::ffff:127\.\d+\.\d+\.\d+|127\.\d+\.\d+\.\d+)$/.test(request.socket.remoteAddress ?? '');
+const THIS_COMPUTER = /^(::1|(::ffff:)?127\.\d+\.\d+\.\d+)$/;
 
-export function createApp({ core, address, files, distDir, trustProxy = false }) {
+export function createApp({ core, address, files, distDir, proxies = { count: 0, header: null } }) {
   const app = express();
   const pages = createPages(core, distDir);
+  const visitor = (request) => (proxies.header && request.headers[proxies.header]) || request.ip;
+  // A proxy on this computer makes strangers look local.
+  const isLocal = (request) => !proxies.count && !request.headers['x-forwarded-for'] && THIS_COMPUTER.test(request.socket.remoteAddress ?? '');
   app.disable('x-powered-by');
-  app.set('trust proxy', trustProxy ? 1 : false);
+  app.set('trust proxy', proxies.count || false);
   app.use((request, response, next) => {
     response.set({ 'X-Content-Type-Options': 'nosniff', 'Referrer-Policy': 'strict-origin-when-cross-origin' });
     if (request.secure) response.set('Strict-Transport-Security', 'max-age=31536000');
@@ -47,6 +51,7 @@ export function createApp({ core, address, files, distDir, trustProxy = false })
   // ---- Meta and payment companies
 
   const raw = express.raw({ type: () => true, limit: '5mb' });
+  const bytesOf = (request) => (request.body instanceof Uint8Array ? request.body : Buffer.alloc(0));
 
   app.get('/webhooks/whatsapp', (request, response) => {
     const { verifyToken } = core.settings.get('whatsapp');
@@ -58,7 +63,7 @@ export function createApp({ core, address, files, distDir, trustProxy = false })
   app.post('/webhooks/whatsapp', raw, (request, response) => {
     const { appSecret } = core.settings.get('whatsapp');
     const given = Buffer.from(String(request.headers['x-hub-signature-256'] ?? ''));
-    const expected = Buffer.from(`sha256=${createHmac('sha256', appSecret).update(request.body ?? '').digest('hex')}`);
+    const expected = Buffer.from(`sha256=${createHmac('sha256', appSecret).update(bytesOf(request)).digest('hex')}`);
     if (!appSecret || given.length !== expected.length || !timingSafeEqual(given, expected)) return response.sendStatus(401);
     try {
       core.webhook(JSON.parse(request.body.toString('utf8')));
@@ -73,7 +78,7 @@ export function createApp({ core, address, files, distDir, trustProxy = false })
   for (const [name, header] of [['razorpay', 'x-razorpay-signature'], ['stripe', 'stripe-signature']]) {
     app.post(`/webhooks/${name}`, raw, async (request, response) => {
       try {
-        await core.payments[`${name}Webhook`](request.body.toString('utf8'), request.headers[header]);
+        await core.payments[`${name}Webhook`](bytesOf(request).toString('utf8'), request.headers[header]);
         response.sendStatus(200);
       } catch (error) {
         say(response, error);
@@ -101,26 +106,35 @@ export function createApp({ core, address, files, distDir, trustProxy = false })
     if (!request.person) return response.sendStatus(401);
     response.set({ 'Content-Type': 'text/event-stream', 'Cache-Control': 'no-cache, no-transform', 'X-Accel-Buffering': 'no' });
     response.write('retry: 2000\n\nevent: ready\ndata: {}\n\n');
-    const stop = core.subscribe(({ type, data }) => response.write(`event: update\ndata: ${JSON.stringify({ type, data })}\n\n`));
-    const pulse = setInterval(() => response.write(': still here\n\n'), 25_000);
-    request.on('close', () => {
+    // Someone who has signed out or left the team since then gets no more news.
+    const check = async () => {
+      if (await core.users.fromToken(request.token)) response.write(': still here\n\n');
+      else response.end();
+    };
+    const stop = core.subscribe(({ type, data }) => {
+      response.write(`event: update\ndata: ${JSON.stringify({ type, data })}\n\n`);
+      if (type === 'team.changed') check();
+    });
+    const pulse = setInterval(check, 25_000);
+    response.on('close', () => {
       clearInterval(pulse);
       stop();
     });
     return undefined;
   });
 
-  /** Takes a file from someone who is signed in. */
+  /** Takes a file from someone who is signed in. Nobody else gets to fill the memory with one. */
   const takeFile = (path, save, { ownerOnly = false } = {}) =>
-    app.post(path, express.raw({ type: () => true, limit: '101mb' }), async (request, response) => {
-      if (!request.person) return response.sendStatus(401);
-      try {
+    app.post(
+      path,
+      (request, response, next) => {
+        if (!request.person) return response.sendStatus(401);
         if (ownerOnly && request.person.role !== 'owner') fail('Only the owner can do this.', { status: 403 });
-        return response.json(await save(request, new Uint8Array(request.body), request.headers['content-type']));
-      } catch (error) {
-        return say(response, error);
-      }
-    });
+        return next();
+      },
+      express.raw({ type: () => true, limit: '101mb' }),
+      async (request, response) => response.json(await save(request, new Uint8Array(bytesOf(request)), request.headers['content-type'])),
+    );
   takeFile('/api/media', ({ query }, bytes, mime) => core.media.upload(bytes, { mime, filename: query.filename, purpose: query.purpose }));
   takeFile('/api/calls/:id/recording', ({ params }, bytes, mime) => core.calls.keepRecording(params.id, bytes, mime));
   takeFile('/api/ai/policies/file', ({ query }, bytes, mime) => core.ai.policies.addFile(bytes, { mime, filename: query.filename }), { ownerOnly: true });
@@ -128,10 +142,13 @@ export function createApp({ core, address, files, distDir, trustProxy = false })
   app.get('/api/qr', async (request, response) => {
     const text = String(request.query.text ?? '').slice(0, 1000);
     if (!text) return response.sendStatus(400);
-    return response.type('svg').send(await QRCode.toString(text, { type: 'svg', margin: 1 }));
+    const code = await QRCode.toString(text, { type: 'svg', margin: 1 }).catch(() => null);
+    return code ? response.type('svg').send(code) : response.sendStatus(400);
   });
 
-  app.use('/api', express.json({ limit: '6mb' }), async (request, response) => {
+  const smallBody = express.json({ limit: '200kb' });
+  const largeBody = express.json({ limit: '6mb' });
+  app.use('/api', (request, response, next) => (request.person ? largeBody : smallBody)(request, response, next), async (request, response) => {
     const { status, data } = await core.handle({
       method: request.method,
       path: request.path,
@@ -139,7 +156,7 @@ export function createApp({ core, address, files, distDir, trustProxy = false })
       body: request.body,
       user: request.person,
       token: request.token,
-      ip: request.ip,
+      ip: visitor(request),
       local: isLocal(request),
     });
     if (status === 200 && data.start) {
@@ -193,11 +210,19 @@ export function createApp({ core, address, files, distDir, trustProxy = false })
   app.get('/download/backup', async (request, response) => {
     const person = await core.users.fromToken(cookieOf(request));
     if (person?.role !== 'owner') return response.sendStatus(401);
-    return response.download(await files.backup(), 'chatshop-backup.db');
+    const archive = files.backup();
+    response.attachment(`chatshop-backup-${new Date(core.now()).toISOString().slice(0, 10)}.tar.gz`);
+    // Photos and sound are small already, so there is little to gain from trying hard.
+    return pipeline(archive, createGzip({ level: 1 }), response).catch((error) => {
+      if (error.code !== 'ERR_STREAM_PREMATURE_CLOSE') core.log.error(error);
+    });
   });
 
   // ---- Pages
 
+  const missing = (_, response) => response.status(404).type('text').send('Page not found');
+  // The bare pages, without the rules and the shop's own title that are added below.
+  app.get(/^\/\w+\.html$/, missing);
   app.use('/assets', express.static(join(distDir, 'assets'), { immutable: true, maxAge: '1y' }));
   app.use(express.static(distDir, { index: false, maxAge: '1h', extensions: [] }));
 
@@ -210,9 +235,10 @@ export function createApp({ core, address, files, distDir, trustProxy = false })
   });
   app.get(/^\/admin(\/.*)?$/, (_, response) => page(response, pages.plain('admin')));
   app.get('/phone', (_, response) => page(response, pages.plain('phone')));
-  app.use((_, response) => response.status(404).type('text').send('Page not found'));
+  app.use(missing);
   app.use((error, _request, response, next) => {
     if (response.headersSent) return next(error);
+    if (error instanceof AppError) return say(response, error);
     if (error.type === 'entity.too.large') return response.status(413).json({ error: { message: 'That file is too big.', code: 'too_big' } });
     if (error.status && error.status < 500) return response.status(error.status).json({ error: { message: 'That request could not be read.', code: 'invalid' } });
     return say(response, error);

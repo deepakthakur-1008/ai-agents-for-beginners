@@ -73,8 +73,8 @@ const MIGRATIONS = [
     id TEXT PRIMARY KEY, mime TEXT NOT NULL, filename TEXT, size INTEGER NOT NULL,
     is_public INTEGER NOT NULL DEFAULT 0, created_at INTEGER NOT NULL
   );
-  -- Files already uploaded to Meta, so the same photo is not uploaded for every customer.
-  CREATE TABLE meta_uploads (source TEXT PRIMARY KEY, meta_id TEXT NOT NULL, uploaded_at INTEGER NOT NULL);
+  -- Files already uploaded to Meta, so the same photo is not uploaded for every customer. Only the number they were uploaded for can send them.
+  CREATE TABLE meta_uploads (source TEXT NOT NULL, number TEXT NOT NULL, meta_id TEXT NOT NULL, uploaded_at INTEGER NOT NULL, PRIMARY KEY (source, number));
 
   CREATE TABLE quick_replies (id TEXT PRIMARY KEY, shortcut TEXT NOT NULL UNIQUE COLLATE NOCASE, text TEXT NOT NULL);
   CREATE TABLE rules (

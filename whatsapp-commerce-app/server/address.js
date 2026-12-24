@@ -30,6 +30,19 @@ export function createAddress({ env, port, load, save }) {
   };
 }
 
-/** Behind a hosting service, visitors' own addresses arrive in a header set by its proxy. */
-export const behindProxy = (env) =>
-  env.TRUST_PROXY ? env.TRUST_PROXY === 'true' : Boolean(env.RENDER || env.RAILWAY_ENVIRONMENT || env.FLY_APP_NAME || env.CODESPACES);
+// Each of these services writes the visitor's own address into this header, over anything the visitor sent.
+const HOSTS = [
+  ['RENDER', 'cf-connecting-ip'],
+  ['RAILWAY_ENVIRONMENT', 'x-real-ip'],
+  ['FLY_APP_NAME', 'fly-client-ip'],
+];
+
+/**
+ * Behind a proxy every connection seems to come from the same place. This says how many proxies to look
+ * past, and in which header the hosting service puts the visitor's address. TRUST_PROXY is "true", "false" or a number.
+ */
+export function proxies(env) {
+  const host = HOSTS.find(([name]) => env[name]);
+  const count = env.TRUST_PROXY ? Number(env.TRUST_PROXY.replace('true', '1')) || 0 : Number(Boolean(host || env.CODESPACES));
+  return { count, header: count && host ? host[1] : null };
+}

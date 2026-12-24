@@ -29,7 +29,8 @@ export function openDatabase(file) {
         raw.exec('COMMIT');
         return result;
       } catch (error) {
-        raw.exec('ROLLBACK');
+        // After some errors, such as a full disk, SQLite has already undone everything itself.
+        if (raw.isTransaction) raw.exec('ROLLBACK');
         throw error;
       } finally {
         inTransaction = false;

@@ -12,10 +12,13 @@ const BLOCKED = 'You blocked this person. Unblock them to send a message.';
 export function messageService({ db, now, emit, api, contacts, conversations, media, settings, publicUrl, log }) {
   const row = (id) => db.get('SELECT * FROM messages WHERE id = ?', id) ?? notFound('That message');
   const byWamid = (wamid) => db.get('SELECT * FROM messages WHERE wamid = ?', wamid);
+  /** Written by someone from the team or by the AI, not by a menu or a broadcast. */
+  const isAnswer = (message) => message.direction === 'out' && !message.campaign_id && !['bot', 'broadcast'].includes(message.sent_by);
 
   function quote(wamid) {
     const target = wamid && byWamid(wamid);
     if (!target) return null;
+    if (target.revoked || target.hidden) return { id: target.id, direction: target.direction, type: 'text', text: 'This message was deleted' };
     const content = parseJson(target.content, {});
     return {
       id: target.id,
@@ -75,18 +78,21 @@ export function messageService({ db, now, emit, api, contacts, conversations, me
     return message;
   };
 
+  const sender = () => (api().mode === 'live' ? settings.get('whatsapp').phoneNumberId : 'practice');
+
   /** Uploads each file to Meta once and remembers the ID. Carousel photos must be public links instead. */
   async function prepareFiles(message) {
     const files = {};
     for (const id of filesToUpload(message)) {
-      const known = db.get('SELECT * FROM meta_uploads WHERE source = ? AND uploaded_at > ?', id, now() - UPLOAD_LIFE);
+      const known = db.get('SELECT * FROM meta_uploads WHERE source = ? AND number = ? AND uploaded_at > ?', id, sender(), now() - UPLOAD_LIFE);
       if (known) {
         files[id] = { id: known.meta_id };
         continue;
       }
       const { bytes, mime, filename } = await media.read(id);
+      const number = sender();
       const metaId = await api().upload(bytes, uploadType(mime, filename) ?? fail(NOT_TAKEN), filename);
-      db.run('INSERT OR REPLACE INTO meta_uploads (source, meta_id, uploaded_at) VALUES (?, ?, ?)', id, metaId, now());
+      db.run('INSERT OR REPLACE INTO meta_uploads (source, number, meta_id, uploaded_at) VALUES (?, ?, ?, ?)', id, number, metaId, now());
       files[id] = { id: metaId };
     }
     for (const card of message.cards ?? []) files[card.media] = { link: media.url(card.media, publicUrl()) };
@@ -97,6 +103,7 @@ export function messageService({ db, now, emit, api, contacts, conversations, me
     const saved = row(id);
     const message = { type: saved.type, ...parseJson(saved.content, {}) };
     const contact = contacts.row(conversations.row(saved.conversation_id).contact_id);
+    let asked = false;
     try {
       const files = await prepareFiles(message);
       const payload = buildPayload(message, { waId: contact.wa_id, bsuid: contact.bsuid }, {
@@ -105,6 +112,7 @@ export function messageService({ db, now, emit, api, contacts, conversations, me
         catalogId: settings.get('whatsapp').catalogId,
         tag: saved.campaign_id ? `campaign:${saved.campaign_id}` : undefined,
       });
+      asked = true;
       const sent = await api().send(payload);
       db.tx(() => {
         db.run("UPDATE messages SET wamid = ?, status = 'accepted', error = NULL, sent_at = ? WHERE id = ?", sent.wamid, now(), id);
@@ -113,9 +121,11 @@ export function messageService({ db, now, emit, api, contacts, conversations, me
       for (const early of db.all('SELECT event FROM early_statuses WHERE wamid = ?', sent.wamid)) applyStatus(parseJson(early.event));
       db.run('DELETE FROM early_statuses WHERE wamid = ?', sent.wamid);
     } catch (error) {
-      const detail = error.detail ?? { message: error.message, fix: '', retry: Boolean(error.retry) };
       if (!error.status) log.error(error);
-      db.run("UPDATE messages SET status = 'failed', error = ? WHERE id = ?", JSON.stringify({ ...detail, retry: Boolean(error.retry ?? detail.retry) }), id);
+      const detail = error.detail ?? { message: error.status ? error.message : 'Something went wrong while this was being sent.', fix: '' };
+      // As long as only a file was on its way, trying again cannot repeat the message.
+      const retry = Boolean((error.retry ?? detail.retry) || (!asked && error.code === 'timeout'));
+      db.run("UPDATE messages SET status = 'failed', error = ? WHERE id = ?", JSON.stringify({ ...detail, retry }), id);
     }
     if (db.get('SELECT 1 FROM messages WHERE id = ?', id)) changed(id);
   }
@@ -164,6 +174,7 @@ export function messageService({ db, now, emit, api, contacts, conversations, me
     if (event.status === 'failed') {
       const error = explainError(event.error ?? {});
       db.run("UPDATE messages SET status = 'failed', error = ? WHERE id = ?", JSON.stringify(error), message.id);
+      if (isAnswer(message)) conversations.missed(message);
       if (error.code === 131050) {
         const { contact_id: contactId } = conversations.row(message.conversation_id);
         contacts.setMarketing(contactId, false);
@@ -179,6 +190,15 @@ export function messageService({ db, now, emit, api, contacts, conversations, me
     const conversation = conversations.row(message.conversation_id);
     if (conversation.last_message_id === message.id) conversations.changed(conversation.id);
     if (message.campaign_id) emit('campaign.changed', { id: message.campaign_id });
+  }
+
+  /** Really deletes what a message said and showed. Only the place where it was stays. */
+  function empty({ id, type, direction, content }) {
+    // How often we asked for permission to call, and whether the AI introduced itself, still counts.
+    const { media: file, callRequest, introduction } = parseJson(content, {});
+    db.run('UPDATE messages SET content = ?, text = NULL, starred = 0 WHERE id = ?', JSON.stringify({ callRequest, introduction }), id);
+    // Our own stickers are there to be sent again.
+    if (file && !(type === 'sticker' && direction === 'out')) media.removeUnused([file]).catch((error) => log.error(error));
   }
 
   return {
@@ -231,20 +251,19 @@ export function messageService({ db, now, emit, api, contacts, conversations, me
 
     /** Downloads the photo, video or file in a message we received. */
     async fetchFile(id) {
-      const message = row(id);
-      const content = parseJson(message.content, {});
-      if (!content.metaId || content.media) return;
+      const { metaId, media: known, mime, filename } = parseJson(row(id).content, {});
+      if (!metaId || known) return;
+      let found = { fileError: true };
       try {
-        const file = await api().download(content.metaId);
-        content.media = file.mediaId ?? (await media.save(file.bytes, { mime: file.mime ?? content.mime, filename: content.filename }));
-        delete content.metaId;
-        delete content.fileError;
+        const file = await api().download(metaId);
+        found = { media: file.mediaId ?? (await media.save(file.bytes, { mime: file.mime ?? mime, filename })), metaId: undefined, fileError: undefined };
       } catch (error) {
         log.warn(`Could not download a file from WhatsApp: ${error.message}`);
-        content.fileError = true;
       }
-      db.run('UPDATE messages SET content = ? WHERE id = ?', JSON.stringify(content), id);
-      changed(id);
+      const message = db.get('SELECT * FROM messages WHERE id = ?', id);
+      // Meanwhile the customer may have deleted it, or someone emptied the whole chat.
+      if (message && !message.revoked && !message.hidden) this.updateContent(id, found);
+      else if (found.media) await media.removeUnused([found.media]);
     },
 
     react(event) {
@@ -256,7 +275,7 @@ export function messageService({ db, now, emit, api, contacts, conversations, me
 
     edit(event) {
       const target = event.target && byWamid(event.target);
-      if (!target || !event.content) return;
+      if (!target || target.revoked || target.hidden || !event.content) return;
       const { type, ...content } = event.content;
       db.run(
         'UPDATE messages SET type = ?, content = ?, text = ?, edited = 1 WHERE id = ?',
@@ -269,7 +288,8 @@ export function messageService({ db, now, emit, api, contacts, conversations, me
     revoke(event) {
       const target = event.target && byWamid(event.target);
       if (!target) return;
-      db.run('UPDATE messages SET revoked = 1, text = NULL WHERE id = ?', target.id);
+      db.run('UPDATE messages SET revoked = 1 WHERE id = ?', target.id);
+      empty(target);
       changed(target.id);
       conversations.changed(target.conversation_id);
     },
@@ -291,7 +311,8 @@ export function messageService({ db, now, emit, api, contacts, conversations, me
     async reply(conversationId, message, { user, replyTo }) {
       const conversation = conversations.row(conversationId);
       const sent = await send(conversation.contact_id, message, { by: user.id, replyTo });
-      conversations.takeOver(conversationId);
+      // What did not go out is no answer, so then the customer is still waiting.
+      if (sent.status !== 'failed') conversations.takeOver(conversationId);
       conversations.changed(conversationId);
       return sent;
     },
@@ -307,9 +328,14 @@ export function messageService({ db, now, emit, api, contacts, conversations, me
         fail('More than 24 hours have passed since this customer last wrote. Send a template instead.', { code: 'window_closed' });
       }
       db.run("UPDATE messages SET status = 'sending', error = NULL, wamid = NULL WHERE id = ?", id);
+      // Perhaps WhatsApp could not use what it got the first time.
+      for (const file of filesToUpload({ type: message.type, ...parseJson(message.content, {}) })) db.run('DELETE FROM meta_uploads WHERE source = ?', file);
       changed(id);
       await deliver(id);
-      return view(row(id));
+      const sent = view(row(id));
+      if (sent.status !== 'failed' && isAnswer(message)) conversations.takeOver(conversation.id);
+      conversations.changed(conversation.id);
+      return sent;
     },
 
     /** Puts our own emoji on a message, or takes it off when emoji is empty. */
@@ -374,6 +400,7 @@ export function messageService({ db, now, emit, api, contacts, conversations, me
         db.run('UPDATE messages SET hidden = 1 WHERE id = ?', id);
         conversations.findLast(message.conversation_id);
       });
+      empty(message);
       emit('message.removed', { id, conversationId: message.conversation_id });
       conversations.changed(message.conversation_id);
     },

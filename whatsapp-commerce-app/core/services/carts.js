@@ -44,10 +44,13 @@ export function cartService({ db, now, emit, settings, contacts, products, jobs,
       const value = kind === 'shipping' ? 0 : readPrice(input.value, 'The discount');
       if (kind === 'percent' && !(value >= 1 && value <= 100)) fail('Choose between 1 and 100 percent.');
       if (kind === 'amount' && !value) fail('Enter how much to take off.');
+      const maxUses = input.maxUses ? Number(input.maxUses) : null;
+      if (maxUses !== null && !(Number.isInteger(maxUses) && maxUses >= 1)) fail('How often the code works must be a whole number, or empty for no limit.');
+      const expiresAt = input.expiresAt ? Number(input.expiresAt) : null;
+      if (expiresAt !== null && !(expiresAt > now())) fail('Choose a last day that is not over yet.');
       db.run(
         'INSERT INTO coupons (code, kind, value, min_total, max_uses, expires_at, demo, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)',
-        code, kind, value, input.minTotal ? readPrice(input.minTotal, 'The minimum') : 0,
-        input.maxUses ? Math.max(1, Math.round(Number(input.maxUses))) : null, input.expiresAt ? Number(input.expiresAt) : null, demo, now(),
+        code, kind, value, input.minTotal ? readPrice(input.minTotal, 'The minimum') : 0, maxUses, expiresAt, demo, now(),
       );
       emit('coupons.changed', {});
       return couponView(db.get('SELECT * FROM coupons WHERE code = ?', code));

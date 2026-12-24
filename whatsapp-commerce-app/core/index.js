@@ -4,7 +4,7 @@
  */
 import { normalizePhone } from './lib/places.js';
 import { createBus, createLanes } from './lib/tasks.js';
-import { HOUR } from './lib/time.js';
+import { DAY, HOUR } from './lib/time.js';
 import { AppError } from './lib/util.js';
 import { createRoutes } from './routes.js';
 import { migrate } from './schema.js';
@@ -206,6 +206,7 @@ export function createCore({
 
   const handle = createRoutes(core);
   let lastCleanup = 0;
+  let lastSweep = 0;
   let lastSync = now();
 
   return Object.assign(core, {
@@ -232,6 +233,12 @@ export function createCore({
         db.run('DELETE FROM early_statuses WHERE received_at < ?', now() - HOUR);
         db.run('DELETE FROM sessions WHERE expires_at < ?', now());
         db.run('DELETE FROM otps WHERE expires_at < ?', now() - HOUR);
+        // Carts of people who never wrote to the shop.
+        db.run("DELETE FROM carts WHERE contact_id IS NULL AND status = 'open' AND updated_at < ?", now() - 30 * DAY);
+      }
+      if (now() - lastSweep > DAY) {
+        lastSweep = now();
+        await core.media.sweep().catch((error) => log.error(error));
       }
       if (core.api().mode === 'live' && now() - lastSync > 6 * HOUR) {
         lastSync = now();

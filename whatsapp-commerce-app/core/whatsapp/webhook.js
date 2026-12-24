@@ -92,7 +92,8 @@ function contentOf(type, message) {
   }
 }
 
-const seconds = (value) => (value ? Number(value) * 1000 : Date.now());
+/** Meta counts in seconds. A time that cannot be read must not cost us the message. */
+const seconds = (value) => Number(value) * 1000 || Date.now();
 
 function person(contact, message) {
   return {
@@ -144,10 +145,20 @@ function readMessage(message, contacts) {
   }
 }
 
+/** Reads one piece after the other. One that looks different than expected must not hold up the rest. */
+const each = (list, read) =>
+  (Array.isArray(list) ? list : []).flatMap((item) => {
+    try {
+      return read(item) ?? [];
+    } catch {
+      return [];
+    }
+  });
+
 const READERS = {
   messages: (value) => [
-    ...(value.messages ?? []).map((message) => readMessage(message, value.contacts ?? [])),
-    ...(value.statuses ?? []).map((status) => ({
+    ...each(value.messages, (message) => readMessage(message, value.contacts ?? [])),
+    ...each(value.statuses, (status) => ({
       kind: 'status',
       wamid: status.id,
       status: status.status === 'played' ? 'read' : status.status,
@@ -156,11 +167,11 @@ const READERS = {
       error: status.errors?.[0] ?? null,
       bsuid: status.recipient_user_id ?? value.contacts?.[0]?.user_id ?? null,
     })),
-    ...(value.errors ?? []).map((error) => ({ kind: 'alert', key: `error:${error.code}`, error })),
+    ...each(value.errors, (error) => ({ kind: 'alert', key: `error:${error.code}`, error })),
   ],
   // Messages the owner typed in the WhatsApp Business app on their phone, when both are used together.
   smb_message_echoes: (value) =>
-    (value.message_echoes ?? []).map((message) => ({
+    each(value.message_echoes, (message) => ({
       kind: 'echo',
       to: { waId: message.to ?? null, bsuid: message.to_user_id ?? null, username: null, profileName: null },
       wamid: message.id,
@@ -168,7 +179,7 @@ const READERS = {
       content: contentOf(message.type, message),
     })),
   user_preferences: (value) =>
-    (value.user_preferences ?? []).map((item) => ({
+    each(value.user_preferences, (item) => ({
       kind: 'preference',
       from: person({ ...value.contacts?.[0], wa_id: item.wa_id, user_id: item.user_id }),
       marketing: item.value === 'resume',
@@ -193,7 +204,7 @@ const READERS = {
     },
   ],
   calls: (value) => [
-    ...(value.calls ?? []).map((call) => ({
+    ...each(value.calls, (call) => ({
       kind: 'call',
       event: call.event,
       callId: call.id,
@@ -208,7 +219,7 @@ const READERS = {
       recording: call.call_recording?.audio ? file(call.call_recording.audio) : null,
       error: call.errors?.[0] ?? value.errors?.[0] ?? null,
     })),
-    ...(value.statuses ?? []).map((status) => ({ kind: 'call_status', callId: status.id, status: status.status, at: seconds(status.timestamp) })),
+    ...each(value.statuses, (status) => ({ kind: 'call_status', callId: status.id, status: status.status, at: seconds(status.timestamp) })),
   ],
   phone_number_quality_update: (value) => [
     { kind: 'quality', event: value.event, limit: value.current_limit ?? value.max_daily_conversations_per_business ?? null },
@@ -220,14 +231,10 @@ const READERS = {
 };
 
 export function readWebhook(payload) {
-  const events = [];
-  for (const entry of payload?.entry ?? []) {
-    for (const change of entry.changes ?? []) {
-      const phoneNumberId = change.value?.metadata?.phone_number_id ?? null;
-      for (const event of READERS[change.field]?.(change.value ?? {}) ?? []) {
-        if (event) events.push({ ...event, phoneNumberId });
-      }
-    }
-  }
-  return events;
+  return each(payload?.entry, (entry) =>
+    each(entry.changes, ({ field, value }) => {
+      const phoneNumberId = value?.metadata?.phone_number_id ?? null;
+      return (READERS[field]?.(value ?? {}) ?? []).map((event) => ({ ...event, phoneNumberId }));
+    }),
+  );
 }

@@ -1,5 +1,5 @@
 /** Talks to Meta's WhatsApp Cloud API. */
-import { AppError } from '../lib/util.js';
+import { AppError, fail, parseJson } from '../lib/util.js';
 import { explainError } from './errors.js';
 
 export class MetaError extends AppError {
@@ -14,23 +14,15 @@ const GRAPH = 'https://graph.facebook.com';
 const PROFILE_FIELDS = 'about,address,description,email,profile_picture_url,websites,vertical';
 const NUMBER_FIELDS = 'display_phone_number,verified_name,quality_rating,name_status,code_verification_status,status,platform_type';
 
+/** Files take longer than words: a minute, and two seconds more for each megabyte. */
+const timeFor = (size) => 60_000 + Math.round((Number(size) || 0) / 500);
+
 export function cloudApi({ fetch, config, timeout = 20_000 }) {
-  async function request(method, path, { query, json, body, headers, token } = {}) {
-    const { accessToken, graphVersion } = config();
-    const url = new URL(path.startsWith('https://') ? path : `${GRAPH}/${graphVersion}/${path}`);
-    for (const [key, value] of Object.entries(query ?? {})) if (value !== undefined) url.searchParams.set(key, value);
-    let response;
+  /** Sends a request and reads the whole answer, or says in plain words why that did not work. */
+  async function reach(url, { wait = timeout, as = 'text', ...options }) {
     try {
-      response = await fetch(url, {
-        method,
-        headers: {
-          ...(token !== null && { authorization: `Bearer ${token ?? accessToken}` }),
-          ...(json && { 'content-type': 'application/json' }),
-          ...headers,
-        },
-        body: json ? JSON.stringify(json) : body,
-        signal: AbortSignal.timeout(timeout),
-      });
+      const response = await fetch(url, { ...options, signal: AbortSignal.timeout(wait) });
+      return { ok: response.ok, status: response.status, body: await response[as]() };
     } catch (error) {
       const slow = error.name === 'TimeoutError';
       throw Object.assign(
@@ -42,14 +34,20 @@ export function cloudApi({ fetch, config, timeout = 20_000 }) {
         { retry: !slow },
       );
     }
-    const text = await response.text();
-    let data = {};
-    try {
-      data = JSON.parse(text);
-    } catch {
-      data = { error: { code: response.status, message: 'WhatsApp sent an answer this app could not read.' } };
-    }
-    if (!response.ok || data.error) throw new MetaError(data.error ?? { code: response.status }, response.status);
+  }
+
+  async function request(method, path, { query, json, body, token, wait } = {}) {
+    const { accessToken, graphVersion } = config();
+    const url = new URL(`${GRAPH}/${graphVersion}/${path}`);
+    for (const [key, value] of Object.entries(query ?? {})) if (value !== undefined) url.searchParams.set(key, value);
+    const answer = await reach(url, {
+      method,
+      headers: { authorization: `Bearer ${token ?? accessToken}`, ...(json && { 'content-type': 'application/json' }) },
+      body: json ? JSON.stringify(json) : body,
+      wait,
+    });
+    const data = parseJson(answer.body) ?? { error: { code: answer.status, message: 'WhatsApp sent an answer this app could not read.' } };
+    if (!answer.ok || data.error) throw new MetaError(data.error ?? { code: answer.status }, answer.status);
     return data;
   }
 
@@ -86,7 +84,7 @@ export function cloudApi({ fetch, config, timeout = 20_000 }) {
       form.set('messaging_product', 'whatsapp');
       form.set('type', mime);
       form.set('file', new Blob([bytes], { type: mime }), filename);
-      return (await request('POST', `${number()}/media`, { body: form })).id;
+      return (await request('POST', `${number()}/media`, { body: form, wait: timeFor(bytes.length) })).id;
     },
 
     async download(metaId) {
@@ -94,12 +92,9 @@ export function cloudApi({ fetch, config, timeout = 20_000 }) {
       if (!/^https:\/\/[\w.-]+\.(fbsbx|facebook|whatsapp|fbcdn)\.(com|net)\//.test(info.url)) {
         throw new AppError('WhatsApp sent an unexpected file address.', { status: 502 });
       }
-      const response = await fetch(info.url, {
-        headers: { authorization: `Bearer ${config().accessToken}` },
-        signal: AbortSignal.timeout(60_000),
-      });
-      if (!response.ok) throw new AppError('The file could not be downloaded from WhatsApp.', { status: 502 });
-      return { bytes: new Uint8Array(await response.arrayBuffer()), mime: info.mime_type };
+      const { ok, body } = await reach(info.url, { headers: { authorization: `Bearer ${config().accessToken}` }, wait: timeFor(info.file_size), as: 'arrayBuffer' });
+      if (!ok) throw new AppError('The file could not be downloaded from WhatsApp.', { status: 502 });
+      return { bytes: new Uint8Array(body), mime: info.mime_type };
     },
 
     block: (contact) =>
@@ -140,15 +135,13 @@ export function cloudApi({ fetch, config, timeout = 20_000 }) {
         query: { file_name: filename, file_length: bytes.length, file_type: mime },
       });
       const { accessToken, graphVersion } = config();
-      const response = await fetch(`${GRAPH}/${graphVersion}/${session.id}`, {
+      const answer = await reach(`${GRAPH}/${graphVersion}/${session.id}`, {
         method: 'POST',
         headers: { authorization: `OAuth ${accessToken}`, file_offset: '0' },
         body: bytes,
-        signal: AbortSignal.timeout(60_000),
+        wait: timeFor(bytes.length),
       });
-      const data = await response.json().catch(() => ({}));
-      if (!data.h) throw new AppError('The sample photo could not be uploaded to Meta.', { status: 502 });
-      return data.h;
+      return parseJson(answer.body)?.h ?? fail('The sample photo could not be uploaded to Meta.', { status: 502 });
     },
 
     numberInfo: () => request('GET', number(), { query: { fields: NUMBER_FIELDS } }),

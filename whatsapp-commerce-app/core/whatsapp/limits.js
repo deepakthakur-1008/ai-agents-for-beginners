@@ -12,6 +12,7 @@ export const LIMITS = {
   rowTitle: 24,
   rowDescription: 72,
   rowId: 200,
+  group: 24,
   cards: 10,
   cardText: 160,
   callMinutes: 30 * 24 * 60,

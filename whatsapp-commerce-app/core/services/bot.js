@@ -18,6 +18,16 @@ const TRACK_WORDS = new RegExp(
 );
 const THANKS_WORDS = /^(ok(ay)?|perfect|great|super|wonderful|lovely|good|cool|nice|got it|no problem|alright)?[\s,.!]*(many )?(thanks?( you)?|thank u|thx|dhanyavaad|gracias|merci|obrigad[oa])( so much| very much| a lot)?[\s,.!\p{Extended_Pictographic}\u{fe0f}]*$/iu;
 const SHOP_WORDS = /^(shop|buy|products?|catalog(ue)?|browse|price list|prices|show me products)[\s?.!]*$/i;
+const CANCEL_WORDS = /^(no,? )?(cancel( (it|this|that|my order|the order|order))?|never ?mind|forget it|no,? thanks?( you)?|not now|(maybe )?later|i('ve| have)? changed my mind)[\s.!]*$/i;
+// What people type when they are asked how to pay, instead of tapping a button.
+const pays = (words) => new RegExp(`^(i('ll| will| want to| would like to|'d like to)? )?(pay )?(by |with |in |via |using )?(${words})( please| pls| thanks| thank you)?[\\s.!]*$`, 'i');
+const PAY_WORDS = {
+  cod: pays('cod|cash|cash on delivery|on delivery|when it (arrives|comes)'),
+  upi: pays('upi|gpay|google pay|phone ?pe|paytm|bhim'),
+  razorpay: pays('online|card|credit card|debit card|net ?banking|wallet'),
+  stripe: pays('online|card|credit card|debit card|apple pay|google pay'),
+  practice: pays('online|card|practice payment'),
+};
 const FLOW_LIFE = 3 * HOUR;
 
 export const MENU = { products: 'Browse products', orders: 'Track my order', person: 'Talk to a person' };
@@ -227,8 +237,9 @@ export function botService({ db, now, api, settings, contacts, conversations, me
     conversations.setFlow(conversation.id, null);
     if (!cart || cart.status !== 'open') return buttons('That cart was already used.', [['menu:orders', MENU.orders], ['menu:products', MENU.products]]);
     if (store().status === 'paused') return { type: 'text', text: PAUSED };
+    let order;
     try {
-      const order = await orders.create({
+      order = await orders.create({
         contactId: contact.id,
         items: parseJson(cart.items, []),
         // A code that stopped working is left out. The total tells whether the customer has seen that.
@@ -239,12 +250,12 @@ export function botService({ db, now, api, settings, contacts, conversations, me
         source: cart.source === 'web' ? 'website and chat' : 'chat',
         cartId: cart.id,
       });
-      const sent = await orders.notify(order, 'placed');
-      return sent ? null : { type: 'cta', text: `Thank you. Your order ${orders.label(order)} is placed.`, label: 'View order', url: orders.pageUrl(order) };
     } catch (error) {
       if (!error.code) throw error;
       return cartMessage(cart, error.code === 'cart_changed' ? 'Something changed just now. Please check your cart:' : error.message);
     }
+    const sent = await orders.notify(order, 'placed');
+    return sent ? null : { type: 'cta', text: `Thank you. Your order ${orders.label(order)} is placed.`, label: 'View order', url: orders.pageUrl(order) };
   }
 
   function continueCheckout(contact, conversation, message, id) {
@@ -257,7 +268,19 @@ export function botService({ db, now, api, settings, contacts, conversations, me
     }
     // A question in the middle of checkout is not an address. And once a person has joined the chat, the customer writes to them.
     if (typed.includes('?') || (typed && conversation.bot_paused_until > now())) return undefined;
-    if (typed && flow.step === 'payment' && typed.length >= 12) return askPayment(conversation, flow, { text: typed });
+    if (CANCEL_WORDS.test(typed)) {
+      conversations.setFlow(conversation.id, null);
+      return buttons('No problem, nothing has been ordered. Your cart is still here if you change your mind.', [['cart:checkout', 'Checkout'], ['cart:more', 'Keep shopping'], ['cart:clear', 'Empty cart']]);
+    }
+    if (typed && flow.step === 'payment') {
+      const named = Object.keys(PAY_WORDS).filter((way) => PAY_WORDS[way].test(typed));
+      const meant = payments.methods({ practice: practice() }).filter((m) => named.includes(m.id) || m.label.toLowerCase() === typed.toLowerCase());
+      if (meant.length === 1) return placeOrder(contact, conversation, flow, meant[0].id);
+      // More than one way fits, or one that this shop does not have.
+      if (meant.length || named.length) return askPayment(conversation, flow, flow.address);
+      // A new address. "I will pay you later" is none.
+      if (typed.length >= 12 && /[\d,\n]/.test(typed)) return askPayment(conversation, flow, { text: typed });
+    }
     if (flow.step === 'address') {
       if (id === 'address:same') return askPayment(conversation, flow, { text: contact.address });
       if (id === 'address:new') return askAddress(contact);

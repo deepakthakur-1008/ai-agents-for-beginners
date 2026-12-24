@@ -144,8 +144,23 @@ function write(object, path, value) {
   keys.reduce((at, key) => at[key], object)[last] = value;
 }
 
-export function settingsService({ db, secrets, emit }) {
+const NAMES = { whatsapp: 'for WhatsApp', payments: 'of your payment company', ai: 'for the AI' };
+
+export function settingsService(core) {
+  const { db, secrets, emit } = core;
   const cache = new Map();
+  // Secrets that this computer's key does not open, which happens when a backup is put back without its key.
+  const locked = {};
+
+  function open(section, path, sealed) {
+    try {
+      return secrets.open(sealed);
+    } catch {
+      (locked[section] ??= {})[path] = sealed;
+      core.alerts?.raise(`secrets-${section}`, 'error', `The saved keys ${NAMES[section]} cannot be opened on this computer. Put back the file “secret.key” that belongs to this data and restart the app, or enter the keys again in Settings.`);
+      return '';
+    }
+  }
 
   function get(section) {
     if (!(section in DEFAULTS)) fail('Unknown setting.');
@@ -154,7 +169,7 @@ export function settingsService({ db, secrets, emit }) {
       const value = merge(structuredClone(DEFAULTS[section]), saved);
       for (const path of SECRETS[section] ?? []) {
         const stored = read(value, path);
-        if (stored) write(value, path, secrets.open(stored));
+        if (stored) write(value, path, open(section, path, stored));
       }
       cache.set(section, value);
     }
@@ -165,8 +180,13 @@ export function settingsService({ db, secrets, emit }) {
     const next = merge(structuredClone(get(section)), patch);
     const stored = structuredClone(next);
     for (const path of SECRETS[section] ?? []) {
+      if (read(patch, path) !== undefined) delete locked[section]?.[path];
       const value = read(stored, path);
-      if (value) write(stored, path, secrets.seal(value));
+      write(stored, path, value ? secrets.seal(value) : (locked[section]?.[path] ?? ''));
+    }
+    if (locked[section] && !Object.keys(locked[section]).length) {
+      delete locked[section];
+      core.alerts.clear(`secrets-${section}`);
     }
     db.run(
       'INSERT INTO settings (key, value) VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value',
@@ -339,6 +359,5 @@ export function settingsService({ db, secrets, emit }) {
       save('store', { country: place.code, currency: place.currency, timezone: place.timezone });
       save('costs', { ...Object.fromEntries(COST_KEYS.map((key) => [key, null])), currency: '', ...RATES[place.code] });
     },
-    forget: () => cache.clear(),
   };
 }

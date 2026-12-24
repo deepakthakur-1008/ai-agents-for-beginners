@@ -114,6 +114,105 @@ test('photos from customers are downloaded; photos to customers are uploaded onc
   assert.match(meta.sent().at(-1).image.id, /^up/);
 });
 
+test('a photo that went out while practising is uploaded again for the real number', async () => {
+  const meta = fakeMeta();
+  const world = await createWorld({ sample: true, fetch: meta.fetch });
+  world.ownProducts();
+  const vase = world.core.products.bySlug('blue-stoneware-vase');
+  await world.says(`Is this one still there? https://shop.example/shop/p/${vase.slug}`);
+  assert.equal(world.last().content.header.media, vase.image);
+  await world.api('POST', '/connection', DETAILS);
+  await world.api('POST', '/connection/live');
+  world.core.webhook(meta.incoming({ type: 'text', text: { body: `Is this one still there? https://shop.example/shop/p/${vase.slug}` } }));
+  await world.pass();
+  assert.match(meta.sent().at(-1).interactive.header.image.id, /^up/);
+});
+
+test('a photo WhatsApp could not use is uploaded again on the next try', async () => {
+  const { meta, world } = await liveWorld();
+  world.core.webhook(meta.incoming({ type: 'text', text: { body: 'I want to talk to a person' } }));
+  await world.pass();
+  const { conversationId } = world.last(from(world));
+  const chat = () => world.core.conversations.view(world.core.conversations.row(conversationId));
+  const { id } = await world.core.media.upload(Uint8Array.from([0xff, 0xd8, 0xff, 9]), { mime: 'image/jpeg', filename: 'a.jpg' });
+  const message = await world.api('POST', `/conversations/${conversationId}/messages`, { message: { type: 'image', media: id } });
+  assert.equal(chat().needsHuman, false);
+  const failed = { errors: [{ code: 131053, title: 'Media upload error', message: 'Media upload error' }] };
+  world.core.webhook(meta.status(message.wamid, 'failed', failed));
+  assert.equal(chat().needsHuman, true, 'the customer never got the answer, so they are waiting again');
+  const first = meta.sent().at(-1).image.id;
+  const again = await world.api('POST', `/messages/${message.id}/retry`);
+  assert.equal(again.status, 'accepted');
+  assert.notEqual(meta.sent().at(-1).image.id, first);
+  assert.equal(chat().needsHuman, false);
+  // News about an old message that somebody has followed up on by now.
+  await world.api('POST', `/conversations/${conversationId}/messages`, { message: { type: 'text', text: 'Did the photo arrive?' } });
+  world.core.webhook(meta.status(again.wamid, 'failed', failed));
+  assert.equal(chat().needsHuman, false);
+});
+
+test('an answer that could not be sent leaves the customer waiting', async () => {
+  const { meta, world } = await liveWorld();
+  world.core.webhook(meta.incoming({ type: 'text', text: { body: 'I want to talk to a person' } }));
+  await world.pass();
+  const { conversationId } = world.last(from(world));
+  const waiting = async () => (await world.api('GET', '/conversations?filter=waiting')).conversations.length;
+  meta.refuse = { code: 131000, message: 'Something went wrong' };
+  const message = await world.api('POST', `/conversations/${conversationId}/messages`, { message: { type: 'text', text: 'Hello, how can I help?' } });
+  assert.equal(message.status, 'failed');
+  assert.equal(await waiting(), 1);
+  assert.equal((await world.api('POST', `/messages/${message.id}/retry`)).status, 'accepted');
+  assert.equal(await waiting(), 0);
+});
+
+test('what a customer deletes is really gone', async () => {
+  const { meta, world } = await liveWorld();
+  meta.files.set('file1', Uint8Array.from([0xff, 0xd8, 0xff, 1, 2, 3]));
+  world.core.webhook(meta.incoming({ type: 'image', id: 'wamid.photo', image: { id: 'file1', mime_type: 'image/jpeg', caption: 'My passport' } }));
+  await world.pass();
+  const [photo] = world.thread(from(world));
+  await world.api('POST', `/conversations/${photo.conversationId}/messages`, { message: { type: 'text', text: 'Please delete that.' }, replyTo: photo.id });
+  assert.match(world.last(from(world)).replyTo.text, /passport/);
+  world.core.webhook(meta.incoming({ type: 'revoke', revoke: { original_message_id: 'wamid.photo' } }));
+  await world.pass();
+  const thread = world.thread(from(world));
+  assert.equal(thread[0].deleted, true);
+  assert.equal(thread.at(-1).replyTo.text, 'This message was deleted');
+  assert.throws(() => world.core.media.row(photo.content.media), /not found/);
+  assert.doesNotMatch(JSON.stringify(world.core.db.all('SELECT * FROM messages')), /passport/);
+  // The same when someone deletes a message here.
+  await world.api('DELETE', `/messages/${thread.at(-1).id}`);
+  assert.doesNotMatch(JSON.stringify(world.core.db.all('SELECT * FROM messages')), /Please delete that/);
+  assert.deepEqual(world.problems, []);
+});
+
+test('one odd event does not hold up the others', async () => {
+  const { meta, world } = await liveWorld();
+  const payload = meta.incoming({ type: 'text', text: { body: 'Hello' }, timestamp: 'soon' });
+  const { value } = payload.entry[0].changes[0];
+  value.messages.unshift({ from: '919811122233', id: 'wamid.odd1', timestamp: '1798093800', type: 'reaction' }, null, { from: '919811122233', id: 'wamid.odd2', timestamp: '1798093800', type: 'system' });
+  value.statuses = [null];
+  payload.entry.unshift({ id: '222', changes: [null, { field: 'calls', value: { calls: 'none' } }] });
+  world.core.webhook(payload);
+  await world.pass();
+  assert.equal(world.thread(from(world))[0].content.text, 'Hello');
+  assert.deepEqual(world.problems, []);
+});
+
+test('login codes stop when somebody asks for a great many', async () => {
+  const { meta, world } = await liveWorld();
+  await world.api('POST', '/templates/submit');
+  for (const template of meta.templates) template.status = 'APPROVED';
+  await world.api('POST', '/templates/sync');
+  await world.api('PATCH', '/settings/store', { verifyPhone: true });
+  const ask = (phone) => world.visitor('POST', '/shop/code', { phone });
+  await ask('9811122233');
+  assert.equal(meta.sent().at(-1).template.name, 'login_code');
+  for (let i = 0; i < 100; i++) world.core.db.run("INSERT INTO otps (phone, code_hash, expires_at, sent_at) VALUES (?, 'x', ?, ?)", `91990000${1000 + i}`, world.now() + HOUR, world.now());
+  await assert.rejects(ask('9811122244'), { status: 503 });
+  assert.match((await world.api('GET', '/home')).alerts.map((a) => a.text).join(), /codes/i);
+});
+
 test('an answer typed in the WhatsApp Business app counts as an answer', async () => {
   const { meta, world } = await liveWorld();
   world.core.webhook(meta.incoming({ type: 'text', text: { body: 'I want to talk to a person' } }));

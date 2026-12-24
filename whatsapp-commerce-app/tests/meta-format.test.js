@@ -107,6 +107,9 @@ test('customers who hide their number are addressed by their WhatsApp ID', () =>
 });
 
 test('limits are checked before sending', () => {
+  const rows = [{ id: 'a', title: 'Bowls' }];
+  assert.throws(() => checkMessage({ type: 'list', text: 'Choose', button: 'Open', sections: [{ title: 'Kitchen', rows }, { rows: [{ id: 'b', title: 'Vases' }] }] }), /heading of a group is missing/);
+  assert.throws(() => checkMessage({ type: 'list', text: 'Choose', button: 'Open', sections: [{ title: 'Everything for the kitchen', rows }] }), /allows 24/);
   const refuse = (message, pattern) => assert.throws(() => checkMessage(message), pattern);
   refuse({ type: 'text', text: ' ' }, /missing/);
   refuse({ type: 'text', text: 'x'.repeat(4097) }, /4096/);

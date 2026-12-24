@@ -1,12 +1,13 @@
-import { mkdirSync } from 'node:fs';
+import { mkdirSync, readdirSync, rmSync } from 'node:fs';
 import { readFile, rm, writeFile } from 'node:fs/promises';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { createCore } from '../core/index.js';
-import { newCode } from '../core/lib/util.js';
+import { newCode, newToken } from '../core/lib/util.js';
 import { migrate } from '../core/schema.js';
-import { behindProxy, createAddress } from './address.js';
+import { createAddress, proxies } from './address.js';
 import { createApp } from './app.js';
+import { backup } from './backup.js';
 import { openDatabase } from './db.js';
 import { createSecrets, passwords } from './secrets.js';
 
@@ -15,6 +16,8 @@ const root = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 /** Puts everything together and starts listening. */
 export async function start({ env = process.env, port = Number(env.PORT) || 3000, dataDir = resolve(root, env.DATA_DIR ?? 'data'), log = console, ...extra } = {}) {
   mkdirSync(join(dataDir, 'files'), { recursive: true });
+  // Left behind when the app stopped in the middle of a backup.
+  for (const name of readdirSync(dataDir)) if (/^backup(-\w+)?\.db$/.test(name)) rmSync(join(dataDir, name));
   const db = openDatabase(join(dataDir, 'chatshop.db'));
   const pathOf = (id) => join(dataDir, 'files', id.replace(/[^a-z0-9_]/gi, ''));
   const files = {
@@ -22,13 +25,7 @@ export async function start({ env = process.env, port = Number(env.PORT) || 3000
     put: (id, bytes) => writeFile(pathOf(id), bytes),
     get: async (id) => new Uint8Array(await readFile(pathOf(id))),
     remove: (id) => rm(pathOf(id), { force: true }),
-    /** A complete copy of the database, safe to make while the app is running. */
-    async backup() {
-      const target = join(dataDir, 'backup.db');
-      await rm(target, { force: true });
-      db.run('VACUUM INTO ?', target);
-      return target;
-    },
+    backup: () => backup(db, { copy: join(dataDir, `backup-${newToken(8)}.db`), pathOf }),
   };
 
   migrate(db);
@@ -51,11 +48,11 @@ export async function start({ env = process.env, port = Number(env.PORT) || 3000
   });
   core.recover();
 
-  const app = createApp({ core, address, files, distDir: join(root, 'web', 'dist'), trustProxy: behindProxy(env) });
+  const app = createApp({ core, address, files, distDir: join(root, 'web', 'dist'), proxies: proxies(env) });
   const server = await new Promise((done, failed) => {
     const listening = app.listen(port, env.HOST ?? '0.0.0.0', (error) => (error ? failed(error) : done(listening)));
   });
-  const timer = setInterval(() => core.tick(), 1000);
+  const timer = setInterval(() => core.tick().catch((error) => log.error(error)), 1000);
 
   async function stop() {
     clearInterval(timer);

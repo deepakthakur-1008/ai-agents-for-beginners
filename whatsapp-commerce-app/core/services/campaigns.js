@@ -16,8 +16,8 @@ export function campaignService({ db, now, emit, api, settings, contacts, templa
     const params = [practice];
     if (type === 'labels') {
       if (!labels.length) return [];
-      where.push(`EXISTS (SELECT 1 FROM contact_labels cl WHERE cl.contact_id = c.id AND cl.label_id IN (${labels.map(() => '?').join(',')}))`);
-      params.push(...labels);
+      where.push('EXISTS (SELECT 1 FROM contact_labels cl WHERE cl.contact_id = c.id AND cl.label_id IN (SELECT value FROM json_each(?)))');
+      params.push(JSON.stringify(labels));
     }
     if (type === 'buyers') where.push(`EXISTS (SELECT 1 FROM orders o WHERE ${BOUGHT})`);
     if (type === 'quiet') {
@@ -26,7 +26,7 @@ export function campaignService({ db, now, emit, api, settings, contacts, templa
     }
     if (type === 'chosen') {
       if (!chosen.length) return [];
-      where.push(`c.id IN (SELECT value FROM json_each(?))`);
+      where.push('c.id IN (SELECT value FROM json_each(?))');
       params.push(JSON.stringify(chosen));
     }
     const people = db.all(`SELECT c.id, c.wa_id FROM contacts c WHERE ${where.join(' AND ')}`, ...params);

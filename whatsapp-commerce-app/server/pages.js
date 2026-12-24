@@ -13,6 +13,7 @@ const readable = (part) => {
 };
 const escape = (text) => String(text ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
 
+const TITLES = { '/shop/privacy': 'Privacy', '/shop/returns': 'Returns' };
 const SHOP_PAGES = /^\/shop(\/(p\/[^/]+|cart(\/[^/]+)?|checkout|orders|order\/[^/]+|privacy|returns))?$/;
 
 /** Store pages carry their title, picture and price in the page itself, so WhatsApp, Google and others can show a preview. */
@@ -28,7 +29,8 @@ export function createPages(core, distDir) {
     const product = core.products.isForSale(row, core.practising()) ? core.products.view(row) : null;
     // Search engines should not find a shop that is still practising.
     const hidden = core.practising() || /^\/shop\/(order|orders|cart|checkout)/.test(path);
-    const title = product ? `${product.name} | ${store.name}` : path === '/shop/privacy' ? `Privacy | ${store.name}` : store.tagline ? `${store.name} | ${store.tagline}` : store.name;
+    const about = product?.name ?? TITLES[path];
+    const title = about ? `${about} | ${store.name}` : store.tagline ? `${store.name} | ${store.tagline}` : store.name;
     const description = clip(product?.description || store.about || store.tagline || store.name, 160);
     const image = product?.image ?? core.products.list({ limit: 1 })[0]?.image;
     const tags = [

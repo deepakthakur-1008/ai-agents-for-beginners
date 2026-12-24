@@ -1,12 +1,14 @@
 import { normalizePhone } from '../lib/places.js';
-import { DAY, MINUTE } from '../lib/time.js';
+import { DAY, HOUR, MINUTE } from '../lib/time.js';
 import { fail, newDigits, newToken, sha256 } from '../lib/util.js';
 import { sameText } from './payments.js';
 
 const LIFE = 10 * MINUTE;
+// Every code costs the shop money. So many that nobody enters can only be someone playing with the form.
+const UNUSED_PER_HOUR = 100;
 
 /** Checks a shopper's number by sending a one-time code on WhatsApp. */
-export function codeService({ db, now, api, settings, secrets, practising, contacts, conversations, templates, messages }) {
+export function codeService({ db, now, api, settings, secrets, practising, contacts, conversations, templates, messages, alerts }) {
   const phoneOf = (input) => normalizePhone(input, settings.get('store').country) ?? fail('Enter your WhatsApp number with its country code.');
 
   return {
@@ -18,6 +20,10 @@ export function codeService({ db, now, api, settings, secrets, practising, conta
       const waId = phoneOf(phone);
       const previous = db.get('SELECT * FROM otps WHERE phone = ?', waId);
       if (previous && now() - previous.sent_at < 45_000) fail('We just sent a code. Wait a moment before asking for another.', { status: 429 });
+      if (!practising() && db.get('SELECT count(*) AS n FROM otps WHERE sent_at > ?', now() - HOUR).n >= UNUSED_PER_HOUR) {
+        alerts.raise('codes', 'warning', `More than ${UNUSED_PER_HOUR} login codes were asked for within an hour and never entered. Someone may be misusing your website, so no more are sent for a while.`);
+        fail('Codes cannot be sent right now. Please try again in an hour, or contact the shop.', { status: 503 });
+      }
       const code = newDigits(6);
       const contact = contacts.fromPhone(`+${waId}`, { source: 'website', practice: practising() });
       if (contact.blocked) fail('Codes cannot be sent to this number. Please contact the shop.', { status: 403 });

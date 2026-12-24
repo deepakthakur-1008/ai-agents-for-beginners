@@ -97,6 +97,23 @@ test('saved replies, labels, search and coupons', async () => {
   await assert.rejects(api('POST', '/coupons', { code: 'BIG', kind: 'percent', value: 120 }), /1 and 100/);
 });
 
+test('files nobody uses any more are cleared away, and nothing else', async () => {
+  const world = await createWorld({ sample: true });
+  const { core } = world;
+  const photo = async (purpose) => (await core.media.upload(Uint8Array.from([0xff, 0xd8, 0xff, 1]), { mime: 'image/jpeg', filename: 'a.jpg', purpose })).id;
+  const [picked, sent, shown, replaced] = [await photo(), await photo(), await photo('product'), await photo('product')];
+  await world.says('Hello');
+  await world.api('POST', `/conversations/${world.last().conversationId}/messages`, { message: { type: 'image', media: sent } });
+  const { id } = await world.api('POST', '/products', { name: 'Clay bowl', price: 45000, images: [replaced] });
+  await world.api('PATCH', `/products/${id}`, { images: [shown] });
+  const before = core.db.get('SELECT count(*) AS n FROM media').n;
+  await world.pass(3 * DAY);
+  assert.equal(core.db.get('SELECT count(*) AS n FROM media').n, before - 2);
+  for (const gone of [picked, replaced]) assert.throws(() => core.media.row(gone), /not found/);
+  for (const kept of [sent, shown]) assert.equal(core.media.row(kept).id, kept);
+  assert.deepEqual(world.problems, []);
+});
+
 test('reports add up', async () => {
   const world = await createWorld({ sample: true });
   const report = await world.api('GET', '/reports?days=30');

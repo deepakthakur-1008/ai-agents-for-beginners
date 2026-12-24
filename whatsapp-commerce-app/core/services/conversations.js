@@ -75,6 +75,16 @@ export function conversationService({ db, now, emit, contacts, settings, api, me
     if (!late) db.run('UPDATE conversations SET needs_human = 0, unread = 0, ai_plan = NULL WHERE id = ?', id);
   }
 
+  /** WhatsApp says later on that an answer did not arrive. Whoever wrote it has moved on by now, so the chat waits for a person again. */
+  function missed({ conversation_id: id, seq }) {
+    const { changes } = db.run(
+      `UPDATE conversations SET needs_human = 1 WHERE id = ? AND NOT EXISTS (SELECT 1 FROM messages WHERE conversation_id = ? AND seq > ? AND direction = 'out'
+         AND type != 'call' AND status != 'failed' AND campaign_id IS NULL AND coalesce(sent_by, '') NOT IN ('bot', 'broadcast'))`,
+      id, id, seq,
+    );
+    if (changes) changed(id);
+  }
+
   /** Photos, voice messages, documents and call recordings that belong to these chats. */
   function filesIn(where, ...params) {
     return db
@@ -106,6 +116,7 @@ export function conversationService({ db, now, emit, contacts, settings, api, me
     changed,
     findLast,
     takeOver,
+    missed,
     filesIn,
 
     list({ filter = 'all', label = '', q = '', limit = 60, offset = 0 }, user) {

@@ -54,10 +54,16 @@ const CHECKS = {
   list(message) {
     checkFrame(message);
     limit(message.button, LIMITS.listButton, 'The menu button');
-    const rows = (message.sections ?? []).flatMap((s) => s.rows);
+    const sections = message.sections ?? [];
+    for (const { title } of sections) {
+      if (sections.length > 1) required(title, 'The heading of a group');
+      limit(title, LIMITS.group, 'The heading of a group');
+    }
+    const rows = sections.flatMap((s) => s.rows);
     if (!rows.length || rows.length > LIMITS.rows) fail('A menu can have 1 to 10 choices.');
     for (const row of rows) {
       required(row.title, 'A choice');
+      limit(row.id, LIMITS.rowId, 'The code of a choice');
       limit(row.title, LIMITS.rowTitle, `The choice “${row.title}”`);
       limit(row.description, LIMITS.rowDescription, `The description of “${row.title}”`);
     }

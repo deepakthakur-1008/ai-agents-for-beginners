@@ -1,10 +1,14 @@
 // The real web server over HTTP: sign-in, cookies, webhooks, files and pages.
 import assert from 'node:assert/strict';
+import { execFileSync } from 'node:child_process';
 import { createHmac } from 'node:crypto';
-import { existsSync, mkdtempSync, readFileSync, rmSync } from 'node:fs';
+import { existsSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
+import { request } from 'node:http';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { after, before, test } from 'node:test';
+import { proxies } from '../server/address.js';
+import { openDatabase } from '../server/db.js';
 import { start } from '../server/start.js';
 import { fakeMeta } from './helpers/meta.js';
 
@@ -78,6 +82,22 @@ test('files: private ones need a sign-in, and nothing can run as a page', async 
   assert.match(served.headers.get('content-disposition'), /^attachment/);
   assert.equal((await call('/media/..%2f..%2fchatshop.db')).status, 404);
   assert.equal((await call('/api/media', { method: 'POST', body: png, as: '' })).status, 401);
+  assert.equal((await call('/admin.html', { as: '' })).status, 404, 'a page only comes with its rules');
+});
+
+test('a stranger is turned away before a large file is read', async () => {
+  const status = await new Promise((done, failed) => {
+    const sending = request(`${base}/api/media`, { method: 'POST', headers: { 'content-type': 'image/png', 'content-length': 500_000_000 } }, (response) => {
+      done(response.statusCode);
+      sending.destroy();
+    });
+    sending.on('error', failed);
+    sending.flushHeaders();
+  });
+  assert.equal(status, 401);
+  const long = 'x'.repeat(300_000);
+  assert.equal((await call('/api/shop/quote', { method: 'POST', body: { items: [], long }, as: '' })).status, 413);
+  assert.equal((await call('/api/labels', { method: 'POST', body: { name: 'Long note', long } })).status, 200);
 });
 
 test('the recording of a call can be sent by the team only', async () => {
@@ -140,10 +160,78 @@ test('staff see changes the moment they happen', async () => {
   stop.abort();
 });
 
-test('a backup is a real copy, for the owner only', async () => {
+test('someone who leaves the team hears nothing more, not even in a window that is still open', async () => {
+  const { data } = await call('/api/team', { method: 'POST', body: { name: 'Lee', email: 'lee@shop.example', password: 'battery staple' } });
+  const signedIn = await call('/api/login', { method: 'POST', body: { email: 'lee@shop.example', password: 'battery staple' }, as: null });
+  const response = await fetch(`${base}/api/events`, { headers: { cookie: signedIn.headers.get('set-cookie').split(';')[0] } });
+  const reader = response.body.pipeThrough(new TextDecoderStream()).getReader();
+  assert.match((await reader.read()).value, /event: ready/);
+  assert.equal((await call(`/api/team/${data.id}`, { method: 'PATCH', body: { active: false } })).status, 200);
+  let heard = '';
+  for (let part = await reader.read(); !part.done; part = await reader.read()) heard += part.value;
+  assert.match(heard, /team\.changed/);
+});
+
+test('data that was put back without its key still opens, and says which keys to enter again', async () => {
+  const dir = mkdtempSync(join(tmpdir(), 'chatshop-'));
+  const run = async (key, look) => {
+    const other = await start({ env: { ENCRYPTION_KEY: key }, port: 0, dataDir: dir, log: quiet, fetch: meta.fetch });
+    try {
+      return look(other.core);
+    } finally {
+      await other.stop();
+    }
+  };
+  try {
+    await run('first', ({ settings }) => settings.save('whatsapp', { accessToken: 'EAAtoken', appSecret: 'shhh', phoneNumberId: '111' }));
+    await run('second', ({ settings, alerts }) => {
+      assert.deepEqual([settings.get('whatsapp').accessToken, settings.get('whatsapp').phoneNumberId], ['', '111']);
+      assert.match(alerts.list()[0].text, /for WhatsApp cannot be opened.*secret\.key/);
+      settings.save('whatsapp', { quality: 'GREEN' });
+      assert.equal(alerts.list().length, 1, 'saving something else is no reason to forget it');
+    });
+    await run('first', ({ settings }) => assert.equal(settings.get('whatsapp').accessToken, 'EAAtoken', 'with the right key everything is there again'));
+    await run('second', ({ settings, alerts }) => {
+      settings.save('whatsapp', { accessToken: 'EAAnew', appSecret: 'new' });
+      assert.equal(alerts.list().length, 0);
+    });
+    await run('second', ({ settings }) => assert.equal(settings.get('whatsapp').accessToken, 'EAAnew'));
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test('behind a hosting service, visitors are told apart by their own address', () => {
+  assert.deepEqual(proxies({}), { count: 0, header: null });
+  assert.deepEqual(proxies({ RENDER: 'true' }), { count: 1, header: 'cf-connecting-ip' });
+  assert.deepEqual(proxies({ FLY_APP_NAME: 'shop', TRUST_PROXY: 'false' }), { count: 0, header: null });
+  assert.deepEqual(proxies({ TRUST_PROXY: 'true' }), { count: 1, header: null });
+  assert.deepEqual(proxies({ TRUST_PROXY: '2' }), { count: 2, header: null });
+});
+
+test('a backup holds everything, for the owner only', async () => {
   assert.equal((await call('/download/backup', { as: '' })).status, 401);
+  // A photo of exactly one block, and one that ends in the middle of a block.
+  const photos = [];
+  for (const size of [512, 70_001]) {
+    const body = new Uint8Array(size).fill(7);
+    body.set([0xff, 0xd8, 0xff]);
+    photos.push([(await (await fetch(`${base}/api/media?filename=a.jpg`, { method: 'POST', headers: { cookie, 'content-type': 'image/jpeg' }, body })).json()).id, body]);
+  }
   const response = await fetch(`${base}/download/backup`, { headers: { cookie } });
-  assert.match(await response.text(), /^SQLite format 3/);
+  assert.match(response.headers.get('content-disposition'), /chatshop-backup-\d{4}-\d\d-\d\d\.tar\.gz/);
+  const folder = mkdtempSync(join(tmpdir(), 'chatshop-restored-'));
+  try {
+    writeFileSync(join(folder, 'copy.tar.gz'), Buffer.from(await response.arrayBuffer()));
+    execFileSync('tar', ['-xzf', 'copy.tar.gz'], { cwd: folder });
+    for (const [id, body] of photos) assert.deepEqual(new Uint8Array(readFileSync(join(folder, 'files', id))), body);
+    const db = openDatabase(join(folder, 'chatshop.db'));
+    assert.equal(db.get("SELECT email FROM users WHERE role = 'owner'").email, 'olive@shop.example');
+    db.close();
+    assert.deepEqual(readdirSync(dataDir).filter((name) => name.startsWith('backup')), [], 'nothing is left on the server');
+  } finally {
+    rmSync(folder, { recursive: true, force: true });
+  }
 });
 
 test('products feed, sitemap and chat button', async () => {
@@ -154,6 +242,8 @@ test('products feed, sitemap and chat button', async () => {
   assert.doesNotMatch(feed.data, /vase/, 'sample products are never offered to Meta or Google');
   assert.match((await call('/sitemap.xml', { as: '' })).data, /<loc>http.*\/shop\/p\//);
   assert.match((await call('/widget.js', { as: '' })).data, /Chat with us/);
+  await call('/api/settings/store', { method: 'PATCH', body: { returns: 'Within 14 days.' } });
+  assert.match((await call('/shop/returns', { as: '' })).data, /<title>Returns \| Marigold Home<\/title>/);
 });
 
 test('signing out ends the session, and wrong passwords are slowed down', async () => {
@@ -166,4 +256,6 @@ test('signing out ends the session, and wrong passwords are slowed down', async 
   for (let i = 0; i < 12; i++) attempts.push((await call('/api/login', { method: 'POST', body: { email: 'olive@shop.example', password: `guess ${i}` }, as: '' })).status);
   assert.equal(attempts[0], 401);
   assert.equal(attempts.at(-1), 429);
+  const sly = await call('/api/login', { method: 'POST', body: { email: 'olive@shop.example', password: 'guess' }, as: '', headers: { null: '203.0.113.9', 'x-real-ip': '203.0.113.9', 'x-forwarded-for': '203.0.113.9' } });
+  assert.equal(sly.status, 429, 'nobody gets new tries by claiming to be somewhere else');
 });

@@ -171,6 +171,8 @@ export function aiService(core) {
       return found?.id === planId ? found : null;
     };
     if (!mine()) return;
+    // The customer deleted what they had asked.
+    if (!material.unanswered(conversationId).length) return void setPlan(conversationId, null);
     const conversation = conversations.row(conversationId);
     let result = null;
     if (config().mode === 'answer' && !contacts.row(conversation.contact_id).blocked && conversations.isOpen(conversation)) {

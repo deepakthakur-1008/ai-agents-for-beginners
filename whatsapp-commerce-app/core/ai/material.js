@@ -91,7 +91,7 @@ export function materialService({ db, now, settings, contacts, orders, payments,
 
   /** A message as one piece of text. `photos` gives the number of each photo that goes along. */
   function said(m, photos) {
-    if (m.revoked) return '(deleted)';
+    if (m.revoked || m.hidden) return '(deleted)';
     const content = parseJson(m.content, {});
     const base = previewText({ type: m.type, ...content });
     const choices = [...(content.buttons ?? []), ...(content.sections ?? []).flatMap((s) => s.rows ?? [])].map((c) => c.title);
