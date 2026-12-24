@@ -1,13 +1,12 @@
 import { useInfiniteQuery, useQuery, useQueryClient, type QueryClient } from '@tanstack/react-query';
 import { useEffect, useRef } from 'react';
 import { api, get, queryText } from '../lib/api';
-import { money } from '../lib/format';
 import { useLive, type LiveEvent } from '../lib/live';
+import type { Notice } from '../lib/push';
 import type {
   Call, Calling, Campaign, Contact, Conversation, ConversationDetails, Coupon, Id, Label, LeftCart, Message, Order, Person, Policy, Product, QuickReply, Rule, SavedAnswer, Session, Settings, Template,
 } from '../lib/types';
 import { toast } from '../ui/kit';
-import { announce } from './notify';
 
 export interface ThreadData { messages: Message[]; more: boolean }
 export interface Counts { unread: number; waiting: number; mine: number; archived: number }
@@ -91,7 +90,7 @@ export interface Home {
   replies: { used: number; free: number };
   cost: { byType: { category: string | null; count: number; amount: number | null }[]; total: number | null; currency: string };
   alerts: { id: string; level: string; text: string; at: number }[];
-  checklist: { id: 'try' | 'product' | 'store' | 'payments' | 'open' | 'live'; done: boolean }[];
+  checklist: { id: 'try' | 'product' | 'store' | 'payments' | 'open' | 'phone' | 'live'; done: boolean }[];
   startedToday: number;
 }
 export const useHome = () => useQuery({ queryKey: ['home'], queryFn: fetcher<Home>('/home') });
@@ -151,8 +150,8 @@ function place(client: QueryClient, message: Message) {
   });
 }
 
-/** Keeps every open screen up to date, and tells the person when a customer writes or orders. */
-export function useSync(openChat: string | null, notify: { sound: boolean; desktop: boolean }) {
+/** Keeps every open screen up to date, and passes on what the person should know about. */
+export function useSync(openChat: string | null, announce: (notice: Notice) => void) {
   const client = useQueryClient();
   const stale = useRef(new Set<string>());
   const timer = useRef<ReturnType<typeof setTimeout>>(undefined);
@@ -169,33 +168,16 @@ export function useSync(openChat: string | null, notify: { sound: boolean; deskt
     }, 120);
   };
 
-  const messageCame = async (message: Message) => {
-    const watching = openChat === message.conversationId && document.hasFocus();
-    if (watching || message.direction !== 'in' || message.type === 'call') return;
-    const chat = await get<ConversationDetails>(`/conversations/${message.conversationId}`).catch(() => null);
-    if (!chat || chat.muted || chat.contact.blocked) return;
-    announce(notify, chat.contact.name, chat.last?.text ?? 'New message', `/chats/${message.conversationId}`);
-  };
-  const orderCame = (order: Order) => {
-    if (order.source === 'created by you') return;
-    const title = `New ${order.practice ? 'practice order' : 'order'} ${order.label}`;
-    const text = `${order.contact.name}, ${money(order.total, order.currency)}`;
-    toast(`${title}: ${text}`);
-    announce(notify, title, text, `/orders/${order.id}`);
-  };
-
-  /** The ringing itself is up to the call window. */
-  const callCame = (call?: Call) => {
-    if (call?.direction !== 'in') return;
-    const path = `/chats/${call.conversationId}`;
-    if (call.status === 'ringing') announce({ ...notify, sound: false }, call.contact.name, 'is calling on WhatsApp', path);
-    if (call.status === 'missed') announce(notify, 'Missed call', call.contact.name, path);
+  const noticeCame = (notice: Notice) => {
+    // They are reading that chat right now.
+    if (notice.path === `/chats/${openChat}` && document.hasFocus()) return;
+    if (notice.kind === 'order') toast(`${notice.title}: ${notice.text}`);
+    announce(notice);
   };
 
   useLive(({ type, data }: LiveEvent) => {
     if (type === 'message.new' || type === 'message.changed') {
       place(client, data.message);
-      if (type === 'message.new') void messageCame(data.message);
       return;
     }
     if (type === 'message.removed') {
@@ -204,8 +186,7 @@ export function useSync(openChat: string | null, notify: { sound: boolean; deskt
     }
     // The server did not let us listen. It may be restarting, or this person may have been signed out.
     if (type === 'refused') return void client.invalidateQueries({ queryKey: ['session'] });
-    if (type === 'order.new') orderCame(data.order);
-    if (type === 'call.changed') callCame(data.call);
+    if (type === 'notice') return noticeCame(data as Notice);
     if (type === 'mode.changed' || type === 'reconnected') return void client.invalidateQueries();
     if (AFFECTS[type]) refresh(AFFECTS[type]);
   });

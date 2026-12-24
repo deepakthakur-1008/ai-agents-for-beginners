@@ -45,9 +45,9 @@ export async function createWorld({ setup = true, sample = false, country = 'IN'
     },
     owner: null,
     /** Calls the API as the owner, a colleague, or a visitor. Throws when the answer is an error. */
-    async api(method, path, body, user = world.owner) {
+    async api(method, path, body, user = world.owner, token = null) {
       const [pathname, search = ''] = path.split('?');
-      const { status, data } = await core.handle({ method, path: pathname, query: Object.fromEntries(new URLSearchParams(search)), body, user, ip: '1.2.3.4' });
+      const { status, data } = await core.handle({ method, path: pathname, query: Object.fromEntries(new URLSearchParams(search)), body, user, token, ip: '1.2.3.4' });
       if (status !== 200) throw Object.assign(new Error(data.error.message), { status, code: data.error.code });
       return data;
     },

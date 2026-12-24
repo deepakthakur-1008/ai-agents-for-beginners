@@ -159,14 +159,15 @@ const STEPS: Record<Home['checklist'][number]['id'], { title: string; text: stri
   store: { title: 'Tell customers about your shop', text: 'Your address, returns and a few words about you appear on your website.', action: 'Fill in', to: '/settings/shop' },
   payments: { title: 'Choose how customers pay', text: 'Cash on delivery, UPI, or online with Razorpay or Stripe.', action: 'Choose', to: '/settings/payments' },
   open: { title: 'Open your shop', text: 'Real customers can then order on your website.', action: 'Open' },
+  phone: { title: 'Switch on notifications', text: 'Your phone or computer tells you when someone writes, orders or calls, even while the app is closed.', action: 'Set up', to: '/settings/notifications' },
   live: { title: 'Connect WhatsApp, if and when you like', text: 'Your shop works without it. The app takes you through it step by step.', action: 'Connect', to: '/settings/whatsapp' },
 };
 
 function Checklist({ home, onOpen }: { home: Home; onOpen: () => void }) {
   const { owner } = useMe();
-  const steps = home.checklist.filter((step) => owner || step.id === 'try' || step.id === 'product');
-  // Connecting WhatsApp can wait, so the list does not stay around for that alone.
-  const needed = steps.filter((step) => step.id !== 'live');
+  const steps = home.checklist.filter((step) => owner || ['try', 'product', 'phone'].includes(step.id));
+  // These can wait, so the list does not stay around for them alone.
+  const needed = steps.filter((step) => !['phone', 'live'].includes(step.id));
   const done = needed.filter((step) => step.done).length;
   if (done === needed.length) return null;
   return (

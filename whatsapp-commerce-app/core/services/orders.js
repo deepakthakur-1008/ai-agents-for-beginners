@@ -37,7 +37,7 @@ const UPDATE_TEMPLATE = {
   cancelled: 'order_cancelled',
 };
 
-export function orderService({ db, now, emit, settings, api, practising, contacts, conversations, carts, templates, messages, jobs, payments, alerts, publicUrl, log: logger }) {
+export function orderService({ db, now, emit, settings, api, practising, contacts, conversations, carts, templates, messages, jobs, payments, alerts, notices, publicUrl, log: logger }) {
   const row = (id) => db.get('SELECT * FROM orders WHERE id = ?', id) ?? notFound('That order');
   const label = (order) => `#${order.number}`;
   const pageUrl = (order) => `${publicUrl()}/shop/order/${order.token}`;
@@ -286,8 +286,9 @@ export function orderService({ db, now, emit, settings, api, practising, contact
       });
       // Someone who never pays online should not keep a product from others for ever.
       if (['razorpay', 'stripe', 'practice'].includes(paymentMethod) && !by) jobs.replace(`unpaid:${id}`, 'unpaid_order', now() + UNPAID_LIFE, { orderId: id });
-      emit('order.new', { order: view(row(id)) });
+      emit('order.new', {});
       emit('products.changed', {});
+      if (!by) notices.ordered(view(row(id)));
       return row(id);
     },
 
@@ -341,6 +342,7 @@ export function orderService({ db, now, emit, settings, api, practising, contact
         return view(row(id));
       }
       jobs.cancel(`unpaid:${id}`);
+      if (!by) notices.paid(view(row(id)));
       const sent = tell ? await tellCustomer(row(id), 'paid') : null;
       return { ...view(row(id)), sent };
     },

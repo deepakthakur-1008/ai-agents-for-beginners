@@ -12,6 +12,11 @@ const MIGRATIONS = [
     token_hash TEXT PRIMARY KEY, user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
     expires_at INTEGER NOT NULL
   );
+  -- Browsers that get notifications while the app is closed: where to send them, and what seals them.
+  CREATE TABLE devices (
+    session TEXT PRIMARY KEY REFERENCES sessions(token_hash) ON DELETE CASCADE,
+    endpoint TEXT NOT NULL UNIQUE, p256dh TEXT NOT NULL, auth TEXT NOT NULL
+  );
 
   -- wa_id is the phone number. bsuid is Meta's ID for customers who hide their number behind a username.
   CREATE TABLE contacts (

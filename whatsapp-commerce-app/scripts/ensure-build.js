@@ -17,7 +17,7 @@ const newest = (path) => {
 };
 const built = join(root, 'web', 'dist', 'admin.html');
 const vite = join(root, 'node_modules', 'vite', 'bin', 'vite.js');
-const sources = ['web/src', 'web/admin.html', 'web/shop.html', 'web/phone.html', 'core/lib', 'vite.config.ts'].map((p) => join(root, p));
+const sources = ['web/src', 'web/public', 'web/admin.html', 'web/shop.html', 'web/phone.html', 'core/lib', 'vite.config.ts'].map((p) => join(root, p));
 const upToDate = existsSync(built) && sources.every((path) => !existsSync(path) || newest(path) <= statSync(built).mtimeMs);
 
 if (!upToDate && existsSync(vite)) {

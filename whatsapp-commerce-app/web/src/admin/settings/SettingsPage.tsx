@@ -1,4 +1,4 @@
-import { ChevronLeft, ChevronRight, Clock3, Coins, CreditCard, DatabaseBackup, Globe, IdCard, KeyRound, PhoneCall, PlugZap, Store, UsersRound, type LucideIcon } from 'lucide-react';
+import { BellRing, ChevronLeft, ChevronRight, Clock3, Coins, CreditCard, DatabaseBackup, Globe, IdCard, KeyRound, PhoneCall, PlugZap, Store, UsersRound, type LucideIcon } from 'lucide-react';
 import type { ComponentType } from 'react';
 import { Link } from 'wouter';
 import { useMedia } from '../../lib/hooks';
@@ -7,6 +7,7 @@ import { useMe, useSettings } from '../data';
 import { CallSettings } from './Calls';
 import { ConnectSettings } from './Connect';
 import { DataSettings } from './Data';
+import { NotificationSettings } from './Notifications';
 import { PaymentSettings } from './Payments';
 import { ProfileSettings } from './Profile';
 import { CostSettings, HourSettings, ShopSettings } from './Shop';
@@ -38,6 +39,7 @@ const GROUPS: { title: string; tabs: Tab[] }[] = [
   {
     title: 'This app',
     tabs: [
+      { id: 'notifications', label: 'Notifications', text: 'Know at once when someone writes or orders', icon: BellRing, page: NotificationSettings, everyone: true },
       { id: 'team', label: 'Team', text: 'Who can sign in', icon: UsersRound, page: TeamSettings },
       { id: 'account', label: 'Your password', text: 'Change how you sign in', icon: KeyRound, page: AccountSettings, everyone: true },
       { id: 'data', label: 'Backup and practice data', text: 'Save a copy, or start clean', icon: DatabaseBackup, page: DataSettings },

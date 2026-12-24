@@ -33,7 +33,7 @@ const sourceText = (source) => SOURCES[source] ?? (source?.startsWith('template:
  * Voice calls. The sound goes straight between WhatsApp and the staff member's browser (WebRTC);
  * this passes the connection details along, keeps the call log, and knows who may be called.
  */
-export function callService({ db, now, emit, api, settings, alerts, contacts, conversations, messages, templates, media, jobs, lanes, log }) {
+export function callService({ db, now, emit, api, settings, alerts, contacts, conversations, messages, templates, media, jobs, lanes, notices, log }) {
   const row = (id) => db.get('SELECT * FROM calls WHERE id = ?', id) ?? notFound('That call');
   const byMeta = (id) => db.get('SELECT * FROM calls WHERE meta_id = ?', id);
   const contactOf = (call) => contacts.row(conversations.row(call.conversation_id).contact_id);
@@ -92,6 +92,7 @@ export function callService({ db, now, emit, api, settings, alerts, contacts, co
     messages.updateContent(call.message_id, { text: describe(call), status });
     if (OVER.includes(status)) live.delete(id);
     conversations.changed(call.conversation_id);
+    notices.call(view(call));
     return announce(id);
   }
 
@@ -205,6 +206,7 @@ export function callService({ db, now, emit, api, settings, alerts, contacts, co
     if (at < now() - RINGS_FOR) return void finish(call, 'missed', at + MINUTE);
     live.set(call.id, { session: event.session });
     announce(call.id);
+    notices.call(view(call));
   }
 
   function progressed(call, status) {

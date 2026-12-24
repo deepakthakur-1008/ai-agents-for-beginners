@@ -22,6 +22,7 @@ import { conversationService } from './services/conversations.js';
 import { jobService } from './services/jobs.js';
 import { mediaService } from './services/media.js';
 import { messageService } from './services/messages.js';
+import { noticeService } from './services/notices.js';
 import { orderService } from './services/orders.js';
 import { paymentService } from './services/payments.js';
 import { productService } from './services/products.js';
@@ -107,6 +108,7 @@ export function createCore({
   add('media', mediaService);
   add('contacts', contactService);
   add('conversations', conversationService);
+  add('notices', noticeService);
   add('messages', messageService);
   add('templates', templateService);
   add('products', productService);
@@ -154,6 +156,7 @@ export function createCore({
       const received = core.messages.receive(event);
       if (!received) return undefined;
       if (permission) core.calls.savePermission(received.contact.id, permission);
+      core.notices.message(received);
       return followUp(received);
     },
     echo(event) {

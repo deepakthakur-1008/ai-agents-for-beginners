@@ -106,6 +106,11 @@ export function conversationService({ db, now, emit, contacts, settings, api, me
     archived: 'v.archived = 1',
   };
 
+  const count = (where, ...params) =>
+    db.get(`SELECT count(*) AS n FROM conversations v JOIN contacts c ON c.id = v.contact_id WHERE ${where} AND v.last_message_at IS NOT NULL AND ${visible()}`, ...params).n;
+  /** Chats that someone should look at. The silenced ones can wait. */
+  const unread = () => count(`${FILTERS.unread} AND v.muted = 0`);
+
   return {
     row,
     ensure,
@@ -144,11 +149,11 @@ export function conversationService({ db, now, emit, contacts, settings, api, me
       return rows.map(view);
     },
 
+    unread,
+
     counts(user) {
-      const count = (where, ...params) =>
-        db.get(`SELECT count(*) AS n FROM conversations v JOIN contacts c ON c.id = v.contact_id WHERE ${where} AND v.last_message_at IS NOT NULL AND ${visible()}`, ...params).n;
       return {
-        unread: count(`${FILTERS.unread} AND v.muted = 0`),
+        unread: unread(),
         waiting: count(FILTERS.waiting),
         mine: count(FILTERS.mine, user.id),
         archived: count(FILTERS.archived),

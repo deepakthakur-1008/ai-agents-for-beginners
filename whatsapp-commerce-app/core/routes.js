@@ -10,7 +10,7 @@ const pick = (object, keys) => Object.fromEntries(keys.map((key) => [key, object
 export function createRoutes(core) {
   const {
     db, settings, contacts, conversations, messages, templates, products, carts, orders, payments,
-    campaigns, bot, ai, automations, codes, calls, reports, users, connection, profile, alerts, practice, practising, chatLink, callLink, api, emit,
+    campaigns, bot, ai, automations, codes, calls, reports, users, connection, profile, alerts, notices, practice, practising, chatLink, callLink, api, emit,
   } = core;
 
   const isPractice = () => api().mode === 'demo';
@@ -179,6 +179,10 @@ export function createRoutes(core) {
       return { signedOut: true };
     }],
     ['POST', '/me/password', 'staff', ({ user, body, token }) => users.changePassword(user.id, body, token)],
+    ['GET', '/push', 'staff', async () => ({ key: await notices.key() })],
+    ['POST', '/push', 'staff', ({ token, body }) => notices.join(token, body)],
+    ['DELETE', '/push', 'staff', ({ token }) => notices.leave(token)],
+    ['POST', '/push/test', 'staff', ({ token }) => notices.test(token), [10, 5]],
     ['POST', '/setup', 'owner', async ({ body, user }) => {
       if (settings.get('store').ready) return session(user);
       settings.applyCountry(body.country);
@@ -417,7 +421,7 @@ export function createRoutes(core) {
     return saved;
   }
   const admin = [
-    ['GET', '/home', 'staff', ({ user }) => ({ ...reports.home(user), alerts: alerts.list(), checklist: checklist(), startedToday: campaigns.startedToday() })],
+    ['GET', '/home', 'staff', ({ user }) => ({ ...reports.home(user), alerts: alerts.list(), checklist: checklist(user), startedToday: campaigns.startedToday() })],
     ['DELETE', '/alerts/:id', 'staff', ({ params }) => alerts.dismiss(params.id)],
     ['GET', '/reports', 'staff', ({ query }) => reports.overview(query)],
     ['GET', '/settings', 'staff', () => ({ ...Object.fromEntries([...SECTIONS, 'whatsapp'].map((s) => [s, settings.visible(s)])), publicUrl: core.publicUrl(), chatLink: chatLink(), callLink: callLink().whatsapp, testKeys: payments.testKeys(), sampleTexts: sampleTexts(settings.get('store')).length > 0 })],
@@ -443,7 +447,7 @@ export function createRoutes(core) {
     ['POST', '/practice/sample', 'owner', () => loadSample(core)],
   ];
 
-  function checklist() {
+  function checklist(user) {
     const real = (sql) => Boolean(db.get(sql));
     const store = settings.get('store');
     return [
@@ -452,6 +456,7 @@ export function createRoutes(core) {
       { id: 'store', done: ['address', 'about', 'returns'].some((key) => store[key] && !sampleTexts(store).includes(key)) },
       { id: 'payments', done: real("SELECT 1 FROM settings WHERE key = 'payments'") },
       { id: 'open', done: !practising() },
+      { id: 'phone', done: Boolean(db.get('SELECT 1 FROM devices d JOIN sessions s ON s.token_hash = d.session WHERE s.user_id = ?', user.id)) },
       { id: 'live', done: !isPractice() },
     ];
   }

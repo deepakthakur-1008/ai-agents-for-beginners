@@ -14,7 +14,7 @@ import { CallCenter } from './calls';
 import { ChatsPage } from './chats/ChatsPage';
 import { useHome, useMe, useSession, useSync } from './data';
 import { HomePage } from './HomePage';
-import { useNotify } from './notify';
+import { useNotifications, useNotify } from './notify';
 import { SetupPage, SignInPage } from './welcome';
 import './admin.css';
 
@@ -58,23 +58,18 @@ function Shell() {
   const { data: home } = useHome();
   const small = useMedia('(max-width: 760px)');
   const online = useOnline();
-  const notify = useNotify();
+  const announce = useNotifications(go);
   const account = useAccountMenu();
   const [phoneOpen, setPhoneOpen] = useState(false);
   const [ringing, setRinging] = useState<Ringing | null>(null);
   const openChat = path.match(/^\/chats\/([\w-]+)/)?.[1] ?? null;
-  useSync(openChat, notify);
+  useSync(openChat, announce);
 
   useEffect(() => {
-    const open = (event: Event) => go((event as CustomEvent<string>).detail);
     const show = () => setPhoneOpen(true);
-    window.addEventListener('go-to', open);
     window.addEventListener('open-phone', show);
-    return () => {
-      window.removeEventListener('go-to', open);
-      window.removeEventListener('open-phone', show);
-    };
-  }, [go]);
+    return () => window.removeEventListener('open-phone', show);
+  }, []);
 
   // Calling a practice customer makes the practice phone ring, so it has to be on the screen.
   useLive(({ type, data }) => {
@@ -88,6 +83,8 @@ function Shell() {
   const unread = home?.unread ?? 0;
   useEffect(() => {
     document.title = `${unread ? `(${unread}) ` : ''}${store.name} | ChatShop`;
+    // The number on the icon, for those who have the app on their home screen.
+    void navigator.setAppBadge?.(unread).catch(() => {});
   }, [unread, store.name]);
 
   const places: Place[] = [
